@@ -77,7 +77,7 @@ cat <<'TXT'
 Vigie est installé. Pour l'activer pour votre compte (aucun privilège root) :
     systemctl --user daemon-reload
     systemctl --user enable --now vigie.service
-    vigie doctor          # vérifie capteurs, GPU, dictée, boîte noire
+    vigie check          # vérifie capteurs, GPU, dictée, boîte noire
     vigie dashboard       # ouvre le tableau de bord
 TXT
 exit 0

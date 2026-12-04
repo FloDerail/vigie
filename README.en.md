@@ -28,7 +28,7 @@ on disk so a hard freeze can finally be explained after a reboot.
 sudo dpkg -i vigie_1.0.0_all.deb
 systemctl --user daemon-reload
 systemctl --user enable --now vigie.service
-vigie doctor
+vigie check
 
 # 2. From the sources, no root at all
 git clone <your-repo> vigie && cd vigie
@@ -46,7 +46,7 @@ vigie                     # one-shot status
 vigie dashboard           # graphical dashboard
 vigie blackbox            # is the black box recording?
 vigie blackbox --report   # what happened before the last freeze
-vigie doctor              # sensors, GPU, dictation, permissions
+vigie check              # sensors, GPU, dictation, permissions
 vigie dictate             # speech to text (shortcut: Super + T)
 vigie swap --advice       # why is swap full, what helps for real
 ```
