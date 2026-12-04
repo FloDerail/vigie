@@ -136,3 +136,107 @@ class PreferencesWindow(Adw.PreferencesWindow):
         else:
             row.set_subtitle("speech-dispatcher indisponible : installez speech-dispatcher (paquet système)")
             self._say("Voix indisponible", error=True)
+
+    def _zram_row(self) -> Adw.ActionRow:
+        from pathlib import Path
+
+        active = Path("/dev/zram0").exists()
+        row = Adw.ActionRow(
+            title="zram (swap compressé en RAM)",
+            subtitle=(
+                "Actif : les pages sortantes sont compressées, sans écrire sur le SSD"
+                if active
+                else "Inactif — installation proposée par install.sh (commande affichée, jamais lancée seule)"
+            ),
+        )
+        if not active:
+            button = Gtk.Button(label="Commande")
+            button.add_css_class("flat")
+            button.connect(
+                "clicked",
+                lambda *_: row.set_subtitle("sudo bash scripts/setup-zram.sh   (puis --revert pour revenir)"),
+            )
+            row.add_suffix(button)
+        return row
+
+    # --- lignes de réglage -------------------------------------------------
+    def _current(self, setting: settings.Setting) -> Any:
+        value = self.config.get(setting.key, setting.default)
+        return setting.default if value is None else value
+
+    def _row(self, setting: settings.Setting) -> Gtk.Widget:
+        value = self._current(setting)
+        row: Gtk.Widget
+        if setting.kind == settings.BOOL:
+            row = Adw.SwitchRow(title=setting.label, subtitle=setting.help, active=bool(value))
+            row.connect("notify::active", self._on_bool, setting)  # type: ignore[attr-defined]
+        elif setting.kind == settings.CHOICE:
+            model = Gtk.StringList.new(list(setting.choices))
+            row = Adw.ComboRow(title=setting.label, subtitle=setting.help, model=model)
+            row.set_selected(list(setting.choices).index(value) if value in setting.choices else 0)
+            row.connect("notify::selected", self._on_choice, setting)  # type: ignore[attr-defined]
+        else:
+            minimum = setting.minimum if setting.minimum is not None else 0
+            maximum = setting.maximum if setting.maximum is not None else 100
+            row = Adw.SpinRow.new_with_range(minimum, maximum, setting.step or 1)
+            row.set_title(setting.label)
+            if setting.help:
+                row.set_subtitle(setting.help)
+            if setting.kind == settings.FLOAT and hasattr(row, "set_digits"):
+                row.set_digits(1)
+            row.set_value(float(value))
+            row.connect("notify::value", self._on_number, setting)  # type: ignore[attr-defined]
+        self._rows[setting.key] = row
+        return row
+
+    # --- enregistrement ----------------------------------------------------
+    def _commit(self, values: dict[str, Any]) -> bool:
+        modified, errors, _path = settings.apply(values, self.config)
+        if errors:
+            self._say("Refusé : " + " · ".join(errors), error=True)
+            return False
+        if not modified:
+            return True
+        summary = " · ".join(
+            f"{settings.BY_KEY[key].label} = {after}" for key, (_before, after) in modified.items()
+        )
+        self._say("Enregistré : " + summary)
+        if self._on_changed is not None:
+            self._on_changed(self.config)
+        return True
+
+    def _say(self, message: str, error: bool = False) -> None:
+        if self._status is not None:
+            self._status.set_subtitle(("⚠ " if error else "✓ ") + message)
+
+    # --- rappels -----------------------------------------------------------
+    def _on_bool(self, row: Any, _param: Any, setting: settings.Setting) -> None:
+        if row.get_active() == bool(self._current(setting)):
+            return
+        if not self._commit({setting.key: bool(row.get_active())}):
+            row.set_active(bool(self._current(setting)))
+
+    def _on_choice(self, row: Any, _param: Any, setting: settings.Setting) -> None:
+        index = int(row.get_selected())
+        if index < 0 or index >= len(setting.choices):
+            return
+        value = setting.choices[index]
+        if value == self._current(setting):
+            return
+        if not self._commit({setting.key: value}):
+            current = self._current(setting)
+            row.set_selected(list(setting.choices).index(current) if current in setting.choices else 0)
+
+    def _on_number(self, row: Any, _param: Any, setting: settings.Setting) -> None:
+        value: Any = round(float(row.get_value()), 1) if setting.kind == settings.FLOAT else int(row.get_value())
+        if setting.kind == settings.INT:
+            value = int(value)
+        if value == self._current(setting):
+            return
+        if not self._commit({setting.key: value}):
+            row.set_value(float(self._current(setting)))
+
+    def _on_restart(self, _button: Any, row: Adw.ActionRow) -> None:
+        ok, detail = settings.restart_daemon()
+        row.set_subtitle(detail)
+        self._say(detail, error=not ok)

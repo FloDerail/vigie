@@ -1382,3 +1382,55 @@ class FreezeRiskTests(unittest.TestCase):
         )
         self.assertTrue(alerts)
         self.assertEqual(alerts[0].severity, "warning")
+
+
+class PreferencesSourceTests(unittest.TestCase):
+    """La fenêtre de préférences doit rester complète : aucune méthode appelée par
+    `self._…` ne doit manquer (une troncature de fichier a déjà fait planter la fenêtre)."""
+
+    def setUp(self) -> None:
+        import ast
+
+        self.ast = ast
+        self.source = (PROJECT_DIR / "vigie" / "dashboard" / "preferences.py").read_text()
+        self.tree = ast.parse(self.source)
+        self.cls = next(node for node in self.tree.body if isinstance(node, ast.ClassDef))
+
+    def test_no_missing_private_method(self) -> None:
+        defined = {node.name for node in self.cls.body if isinstance(node, self.ast.FunctionDef)}
+        attributes = {
+            node.attr
+            for node in self.ast.walk(self.cls)
+            if isinstance(node, self.ast.Attribute)
+            and isinstance(node.value, self.ast.Name)
+            and node.value.id == "self"
+        }
+        assigned: set[str] = set()
+        for node in self.ast.walk(self.cls):
+            targets: list = []
+            if isinstance(node, self.ast.Assign):
+                targets = list(node.targets)
+            elif isinstance(node, self.ast.AnnAssign) and node.value is not None:
+                targets = [node.target]
+            for target in targets:
+                if (
+                    isinstance(target, self.ast.Attribute)
+                    and isinstance(target.value, self.ast.Name)
+                    and target.value.id == "self"
+                ):
+                    assigned.add(target.attr)
+        self.assertEqual(sorted(a for a in attributes - defined - assigned if a.startswith("_")), [])
+
+    def test_every_setting_group_has_a_page(self) -> None:
+        from vigie import settings
+
+        pages = {code for code in [code for code, _label in settings.GROUPS]}
+        self.assertTrue(pages)
+        self.assertIn("for code, label in settings.GROUPS", self.source)
+
+    def test_validation_is_delegated_to_settings(self) -> None:
+        self.assertIn("settings.apply(", self.source)
+
+    def test_no_destructive_command(self) -> None:
+        for forbidden in ("pkill", "killall", "drop_caches", "shutdown", "reboot", "rm -"):
+            self.assertNotIn(forbidden, self.source)

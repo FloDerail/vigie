@@ -119,7 +119,7 @@ vigie/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/vigie.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 104 tests unitaires
+├── tests/                          # 108 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -327,7 +327,7 @@ vigie ask --print-prompt      # aperçu exact, rien n'est envoyé
 
 ---
 
-## 9 bis. Préférences : régler la voix, la dictée et les seuils
+## 9 bis. Préférences : régler la voix, les seuils et la protection
 
 Tout se règle sans éditer un fichier : menu **⋮ → Préférences…** (ou `Ctrl + ,`, ou `Alt + P`).
 
@@ -336,10 +336,10 @@ Tout se règle sans éditer un fichier : menu **⋮ → Préférences…** (ou `
 | Général | fréquence de surveillance, intervalle des mesures, conservation de l'historique |
 | Protection | corrections automatiques, mode simulation (DRY RUN), temporisation des alertes |
 | Seuils d'alerte | mémoire, swap, processeur (l'avertissement reste toujours sous le seuil critique) |
-| **Voix et dictée** | annonces vocales, gravité minimale, débit, volume, quota horaire, bulle de dictée, écriture AT-SPI, ponctuation dictée, lecture de la transcription, silence de fin, plafond |
+| **Voix** | annonces vocales des alertes, gravité minimale, débit, volume, quota horaire |
 | Assistant IA | activation, assistant utilisé, fenêtre d'historique, délai, lecture du résumé |
 
-Chaque changement est enregistré immédiatement dans `~/.config/vigie/config.toml`. Une valeur incohérente est **refusée** (l'avertissement mémoire à 95 % alors que le critique est à 93 %) et la configuration reste intacte. La page Voix contient aussi trois outils : **tester la voix**, **installer/retirer le raccourci Super + T**, et l'état de zram.
+Chaque changement est enregistré immédiatement dans `~/.config/vigie/config.toml`. Une valeur incohérente est **refusée** (l'avertissement mémoire à 95 % alors que le critique est à 93 %) et la configuration reste intacte. La page Voix contient deux outils : **tester la voix** et l'état de **zram** (swap compressé). Les réglages de dictée ont rejoint Plume, qui a sa propre fenêtre : `plume gui`.
 
 Les mêmes réglages existent en ligne de commande, pratique pour un serveur ou un script :
 
@@ -347,7 +347,7 @@ Les mêmes réglages existent en ligne de commande, pratique pour un serveur ou 
 vigie settings                                   # tout afficher
 vigie settings --json                             # sortie JSON
 vigie settings --set voice.enabled=true voice.rate=-10 --restart
-vigie settings --set dictation.silence_seconds=1.5
+vigie settings --set thresholds.memory_warning=85
 ```
 
 Le service relit sa configuration au démarrage : `--restart` l'applique immédiatement.
@@ -470,7 +470,7 @@ destination contenait déjà des fichiers ; aucun ancien dossier n'est supprimé
 cd ~/vigie && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-104 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation dictée), écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements), livraison (écriture puis parole), boîte noire (instantanés sans donnée personnelle, rotation à deux fichiers, détection des trous, rapport) et alerte « risque de gel » (un signal isolé reste silencieux, deux avertissent, trois passent en critique).
+108 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), audit de démarrage, swap et zram, réglages, annonces vocales, boîte noire (instantanés sans donnée personnelle, rotation à deux fichiers, détection des trous, rapport), alerte « risque de gel » (un signal isolé reste silencieux, deux avertissent, trois passent en critique) et intégrité de la fenêtre de préférences (aucune méthode manquante, aucune commande destructrice).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -484,7 +484,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone https://github.com/FloDerail/vigie && cd vigie
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 104 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 108 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/vigie/` et `~/.local/share/vigie/`.
