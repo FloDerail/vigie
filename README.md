@@ -248,7 +248,7 @@ Un gel total du noyau ne peut pas être corrigé par un service Python : il sert
 | Capture | `arecord` (ALSA), repli `pw-record` (PipeWire) |
 | Reconnaissance | Vosk français, local |
 | Écriture | **AT-SPI** : insertion directe dans le champ qui a le focus |
-| Raccourci | **Super + T** (`linux-guardian shortcut --install`) |
+| Raccourci | **Super + T**, personnalisable (`linux-guardian shortcut --set "Super + H"`) |
 
 ```bash
 linux-guardian dictate                 # enregistre puis écrit dans le champ actif
@@ -262,6 +262,17 @@ linux-guardian dictate --ask --speak   # transcrit, interroge l'IA, prononce la 
 **Bulle d'état** : dès l'appui sur Super + T, une petite bulle apparaît en haut de l'écran où se trouve la souris — « 🎤 Dictée en cours / Parlez — je m'arrête quand vous vous taisez », puis « J'écoute… 4 s — silence = fin », « Transcription en cours… », et enfin le texte reconnu.
 
 C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Linux Guardian retombe automatiquement sur une notification native.
+
+**Changer de raccourci** : GNOME ne prend pas toujours la touche du premier coup — le journal de `gsd-media-keys` affiche alors `Failed to grab accelerator`. Linux Guardian recharge donc le service de raccourcis et **vérifie la capture réelle** avant de dire que c'est prêt.
+
+```bash
+linux-guardian shortcut --suggestions          # combinaisons libres, conflits affichés
+linux-guardian shortcut --check "Super + H"    # tester sans installer
+linux-guardian shortcut --set "Ctrl + Alt + D" # installer et vérifier la capture
+linux-guardian shortcut --diagnose             # capture, micro, moteur, commande
+```
+
+Même réglage dans **Préférences → Voix et dictée → Combinaison de dictée** (liste proposée avec « libre / pris », ou saisie libre `Super + H`, `Ctrl+Alt+D`). Les combinaisons déjà utilisées par GNOME sont refusées avant toute écriture.
 
 **Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Linux Guardian. Sinon le texte reste affiché pour copie manuelle.
 
@@ -405,7 +416,9 @@ linux-guardian timeline --minutes 30
 | Aucune notification | `linux-guardian notify-test` |
 | Tableau de bord muet | `linux-guardian check` (GTK 4 + libadwaita) |
 | Dictée sans effet | `linux-guardian dictate --target` (champ détecté ?) puis `dictate --state` |
-| Raccourci inactif | `linux-guardian shortcut --status`, puis `--install` |
+| Raccourci inactif | `linux-guardian shortcut --diagnose` puis `--set "Super + H"` (voir aussi `journalctl --user -u org.gnome.SettingsDaemon.MediaKeys`) |
+| Raccourci muet après changement | le service de raccourcis est rechargé automatiquement ; sinon `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys` |
+| Savoir si le raccourci a agi | `~/.local/state/linux-guardian/dictation.log` (déclenchement, capture, transcription — sans le texte) |
 | Voix absente | `linux-guardian voice-test` (`spd-say` requis) |
 | Analyse IA en échec | `linux-guardian ai-providers`, puis `ask --print-prompt` |
 
@@ -417,7 +430,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-123 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
+130 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -431,7 +444,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 123 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 130 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

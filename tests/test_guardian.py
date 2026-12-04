@@ -850,6 +850,87 @@ class SilenceRecordingTests(unittest.TestCase):
             audio.unlink()
 
 
+class ShortcutBindingTests(unittest.TestCase):
+    """Raccourci de dictée : combinaison validée, conflits détectés, capture vérifiée."""
+
+    def test_validate_binding_normalises(self) -> None:
+        from guardian.shortcuts import validate_binding
+
+        self.assertEqual(validate_binding("super+t"), ("<Super>t", ""))
+        self.assertEqual(validate_binding("Super + H"), ("<Super>h", ""))
+        self.assertEqual(validate_binding("ctrl+alt+d"), ("<Control><Alt>d", ""))
+        self.assertEqual(validate_binding("<Super>F9"), ("<Super>F9", ""))
+        self.assertEqual(validate_binding("Ctrl+Alt+Espace")[1], "touche inconnue : Espace")
+
+    def test_validate_binding_requires_modifier(self) -> None:
+        from guardian.shortcuts import validate_binding
+
+        binding, error = validate_binding("t")
+        self.assertEqual(binding, "")
+        self.assertIn("modificateur", error)
+
+    def test_validate_binding_rejects_unknown_key(self) -> None:
+        from guardian.shortcuts import validate_binding
+
+        binding, error = validate_binding("Super+Pizza")
+        self.assertEqual(binding, "")
+        self.assertIn("inconnue", error)
+
+    def test_conflicts_match_exact_combinations_only(self) -> None:
+        from guardian import shortcuts
+
+        listing = (
+            "org.gnome.desktop.wm.keybindings switch-applications ['<Super>Tab']\n"
+            "org.gnome.desktop.wm.keybindings minimize ['<Super>h']\n"
+        )
+        with mock.patch("guardian.shortcuts.run", return_value=mock.Mock(returncode=0, stdout=listing, stderr="")):
+            # Chaque schéma recevant la même sortie simulée, on vérifie la présence
+            # et surtout que `<Super>t` ne soit pas confondu avec `<Super>Tab`.
+            self.assertIn("keybindings:minimize", shortcuts.conflicts("<Super>h"))
+            self.assertEqual(shortcuts.conflicts("<Super>t"), [])
+            self.assertIn("keybindings:switch-applications", shortcuts.conflicts("<Super>Tab"))
+
+    def test_apply_binding_refuses_conflict(self) -> None:
+        from guardian import shortcuts
+
+        with mock.patch("guardian.shortcuts.conflicts", return_value=["keybindings:minimize"]), mock.patch(
+            "guardian.shortcuts.install"
+        ) as installer:
+            ok, detail = shortcuts.apply_binding("Super+H")
+        self.assertFalse(ok)
+        self.assertIn("déjà utilisé", detail)
+        installer.assert_not_called()
+
+    def test_apply_binding_installs_reloads_and_verifies(self) -> None:
+        from guardian import shortcuts
+
+        with mock.patch("guardian.shortcuts.conflicts", return_value=[]), mock.patch(
+            "guardian.shortcuts.install", return_value=(True, "enregistré")
+        ) as installer, mock.patch(
+            "guardian.shortcuts.reload_media_keys", return_value=(True, "rechargés")
+        ) as reloader, mock.patch(
+            "guardian.shortcuts.grab_status", return_value=(True, "capturée")
+        ):
+            ok, detail = shortcuts.apply_binding("ctrl+alt+d")
+        self.assertTrue(ok)
+        self.assertIn("<Control><Alt>d", detail)
+        installer.assert_called_once()
+        self.assertEqual(installer.call_args.kwargs["binding"], "<Control><Alt>d")
+        reloader.assert_called_once()
+
+    def test_apply_binding_reports_failed_grab(self) -> None:
+        from guardian import shortcuts
+
+        with mock.patch("guardian.shortcuts.conflicts", return_value=[]), mock.patch(
+            "guardian.shortcuts.install", return_value=(True, "enregistré")
+        ), mock.patch("guardian.shortcuts.reload_media_keys", return_value=(True, "rechargés")), mock.patch(
+            "guardian.shortcuts.grab_status", return_value=(False, "combinaison déjà prise")
+        ):
+            ok, detail = shortcuts.apply_binding("Super+F9")
+        self.assertFalse(ok)
+        self.assertIn("déjà prise", detail)
+
+
 class SettingsTests(unittest.TestCase):
     """Réglages : une seule description, écriture explicite, validation stricte."""
 

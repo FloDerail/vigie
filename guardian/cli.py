@@ -487,28 +487,56 @@ def cmd_settings(args: argparse.Namespace) -> int:
 
 
 def cmd_shortcut(args: argparse.Namespace) -> int:
-    """Gère le raccourci clavier de dictée (comme Windows + H)."""
+    """Gère le raccourci clavier de dictée : installer, changer, diagnostiquer."""
     from . import shortcuts
 
     if args.remove:
         ok, detail = shortcuts.remove()
         print(detail)
         return 0 if ok else 1
-    if args.status or not args.install:
+
+    if args.suggestions:
+        print("Combinaisons proposées :")
+        for binding, label, note in shortcuts.SUGGESTIONS:
+            taken = shortcuts.conflicts(binding)
+            state = f"pris : {', '.join(taken[:2])}" if taken else "libre"
+            print(f"  {label:22s} {binding:22s} {state}{' — ' + note if note else ''}")
+        return 0
+
+    if args.check:
+        cleaned, error = shortcuts.validate_binding(args.check)
+        if error:
+            print(f"Combinaison refusée : {error}")
+            return 2
+        taken = shortcuts.conflicts(cleaned)
+        print(f"{cleaned} : " + (f"déjà utilisé par {', '.join(taken[:3])}" if taken else "libre"))
+        return 0 if not taken else 1
+
+    if args.diagnose:
+        for line in shortcuts.diagnose():
+            print(line)
+        return 0
+
+    wanted = args.set or (args.binding if args.install else "")
+    if not wanted:
         current = shortcuts.state()
         print(f"Raccourci installé : {'oui' if current.installed else 'non'}")
         if current.installed:
             print(f"  combinaison : {current.binding}")
             print(f"  commande    : {current.command}")
-            print(f"  action      : {current.name}")
-        print(f"\nPour installer : linux-guardian shortcut --install --binding \"{args.binding}\"")
+        print("\nChanger   : linux-guardian shortcut --set \"Super + H\"")
+        print("Proposer  : linux-guardian shortcut --suggestions")
+        print("Diagnostic: linux-guardian shortcut --diagnose")
         return 0
 
-    ok, detail = shortcuts.install(binding=args.binding)
+    ok, detail = shortcuts.apply_binding(wanted)
     print(detail)
     if ok:
-        print(f"Appuyez sur {args.binding} pour dicter : le texte s'écrit dans le champ actif.")
-        print("Désactivation : linux-guardian shortcut --remove")
+        cleaned, _error = shortcuts.validate_binding(wanted)
+        print("Appuyez sur cette combinaison dans un champ de texte pour dicter.")
+        print(f"Désactivation : linux-guardian shortcut --remove   (combinaison {cleaned})")
+    else:
+        print("Essayez une autre combinaison : linux-guardian shortcut --suggestions")
     return 0 if ok else 1
 
 
@@ -835,7 +863,12 @@ def build_parser() -> argparse.ArgumentParser:
     shortcut.add_argument("--install", action="store_true", help="installer le raccourci")
     shortcut.add_argument("--remove", action="store_true", help="retirer le raccourci")
     shortcut.add_argument("--status", action="store_true", help="afficher l'état du raccourci")
-    shortcut.add_argument("--binding", default="<Super>t", help='combinaison, par défaut "<Super>t"')
+    short_binding = 'combinaison libre, ex. "Super + H" ou "Ctrl+Alt+D"'
+    shortcut.add_argument("--binding", default="<Super>t", help=f"{short_binding} (avec --install)")
+    shortcut.add_argument("--set", default=None, metavar="COMBINAISON", help=short_binding)
+    shortcut.add_argument("--suggestions", action="store_true", help="combinaisons proposées et libres")
+    shortcut.add_argument("--check", default=None, metavar="COMBINAISON", help="vérifier un conflit sans installer")
+    shortcut.add_argument("--diagnose", action="store_true", help="diagnostic complet (capture, micro, moteur)")
 
     subparsers.add_parser("ai-providers", help="assistants IA disponibles en ligne de commande")
     ask_parser = subparsers.add_parser("ask", help="faire analyser le diagnostic par un assistant IA")

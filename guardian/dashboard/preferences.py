@@ -8,13 +8,14 @@ configuration reste intacte.
 
 from __future__ import annotations
 
+import threading
 from typing import Any, Callable
 
 import gi
 
 gi.require_version("Gtk", "4.0")
 gi.require_version("Adw", "1")
-from gi.repository import Adw, Gtk  # noqa: E402
+from gi.repository import Adw, GLib, Gtk  # noqa: E402
 
 from .. import settings  # noqa: E402
 from ..config import Config, load_config  # noqa: E402
@@ -107,8 +108,9 @@ class PreferencesWindow(Adw.PreferencesWindow):
             title="Outils",
             description="Vérifications utiles pour la voix et la dictée.",
         )
+        for row in self._shortcut_rows():
+            group.add(row)
         group.add(self._voice_test_row())
-        group.add(self._shortcut_row())
         group.add(self._zram_row())
         return group
 
@@ -123,24 +125,75 @@ class PreferencesWindow(Adw.PreferencesWindow):
         row.add_suffix(button)
         return row
 
-    def _shortcut_row(self) -> Adw.ActionRow:
+    def _suggestion_label(self, binding: str, label: str, note: str) -> str:
+        from .. import shortcuts
+
+        taken = shortcuts.conflicts(binding)
+        state = f"pris : {taken[0]}" if taken else "libre"
+        return f"{label} — {state}" + (f" ({note})" if note else "")
+
+    def _shortcut_rows(self) -> list[Gtk.Widget]:
+        """Choix de la combinaison : liste proposée + saisie libre vérifiée."""
         from .. import shortcuts
 
         state = shortcuts.state()
-        installed = state.installed
-        row = Adw.ActionRow(
-            title="Raccourci de dictée",
-            subtitle=(
-                f"Actif : {pretty_binding(state.binding) or 'Super + T'}"
-                if installed
-                else "Non enregistré — installez-le pour dicter avec Super + T"
+        self._bindings = [binding for binding, _label, _note in shortcuts.SUGGESTIONS]
+        current = pretty_binding(state.binding) if state.installed else "aucune"
+        self._shortcut_combo = Adw.ComboRow(
+            title="Combinaison de dictée",
+            subtitle=f"Actuelle : {current}",
+            model=Gtk.StringList.new(
+                [self._suggestion_label(binding, label, note) for binding, label, note in shortcuts.SUGGESTIONS]
             ),
         )
-        button = Gtk.Button(label="Retirer" if installed else "Installer")
+        if state.installed and state.binding in self._bindings:
+            self._shortcut_combo.set_selected(self._bindings.index(state.binding))
+        self._shortcut_combo.connect("notify::selected", self._on_shortcut_chosen)  # type: ignore[attr-defined]
+
+        entry = Adw.EntryRow(title="Autre combinaison (ex. Super + H, Ctrl+Alt+D)")
+        button = Gtk.Button(label="Appliquer")
         button.add_css_class("flat")
-        button.connect("clicked", self._on_shortcut, row, installed)
-        row.add_suffix(button)
-        return row
+        button.connect("clicked", self._on_shortcut_custom, entry)
+        entry.add_suffix(button)
+        return [self._shortcut_combo, entry]
+
+    def _on_shortcut_chosen(self, row: Any, _param: Any) -> None:
+        index = int(row.get_selected())
+        if index < 0 or index >= len(getattr(self, "_bindings", [])):
+            return
+        self._apply_shortcut(self._bindings[index], row)
+
+    def _on_shortcut_custom(self, _button: Any, entry: Adw.EntryRow) -> None:
+        text = entry.get_text().strip()
+        if not text:
+            self._say("Saisissez une combinaison, par exemple Super + H", error=True)
+            return
+        self._apply_shortcut(text, entry)
+
+    def _apply_shortcut(self, binding: str, widget: Any) -> None:
+        """Installe la combinaison sans figer l'interface (vérification ~3 s)."""
+        from .. import shortcuts
+
+        self._say(f"Installation de {binding} et vérification de la capture…")
+
+        def work() -> None:
+            ok, detail = shortcuts.apply_binding(binding)
+            GLib.idle_add(finish, ok, detail)
+
+        def finish(ok: bool, detail: str) -> bool:
+            if ok:
+                text = f"Actuelle : {pretty_binding(binding)} — {detail}"
+                if isinstance(widget, Adw.ComboRow):
+                    widget.set_subtitle(text)
+                elif isinstance(widget, Adw.EntryRow):
+                    widget.set_title("Combinaison personnalisée")
+                    self._shortcut_combo.set_subtitle(text)
+            elif isinstance(widget, Adw.EntryRow):
+                widget.set_title(detail[:90])
+            self._say(detail, error=not ok)
+            return False
+
+        threading.Thread(target=work, daemon=True).start()
 
     def _zram_row(self) -> Adw.ActionRow:
         from pathlib import Path
@@ -259,16 +312,3 @@ class PreferencesWindow(Adw.PreferencesWindow):
         else:
             row.set_subtitle("speech-dispatcher indisponible : installez speech-dispatcher (paquet système)")
             self._say("Voix indisponible", error=True)
-
-    def _on_shortcut(self, button: Any, row: Adw.ActionRow, installed: bool) -> None:
-        from .. import shortcuts
-
-        ok, detail = shortcuts.remove() if installed else shortcuts.install()
-        if ok:
-            label = "Raccourci retiré" if installed else "Raccourci installé : Super + T"
-            row.set_subtitle(label)
-            button.set_label("Installer" if installed else "Retirer")
-            self._on_changed_state = not installed
-        else:
-            row.set_subtitle(detail or "échec")
-        self._say(detail if ok else (detail or "Raccourci inchangé"), error=not ok)

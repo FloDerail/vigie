@@ -422,6 +422,22 @@ def transcribe(audio: Path, engine: Engine, model: str = "", python: str = "") -
     return "", f"moteur inconnu : {engine.name}"
 
 
+def note_invocation(message: str) -> None:
+    """Trace les déclenchements de dictée : prouve qu'un raccourci a bien agi.
+
+    Écrit dans `~/.local/state/linux-guardian/dictation.log`, tronqué à 200
+    lignes. Aucun contenu audio ni texte dicté n'y est enregistré.
+    """
+    try:
+        paths.ensure_dirs()
+        log = paths.state_dir() / "dictation.log"
+        lines = log.read_text(encoding="utf-8").splitlines()[-199:] if log.exists() else []
+        lines.append(f"{time.strftime('%Y-%m-%d %H:%M:%S')} {message}")
+        log.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    except OSError:
+        pass
+
+
 def clean_transcript(text: str, punctuate: bool = True) -> str:
     """Remet une majuscule initiale et un point final, sans rien inventer d'autre."""
     cleaned = " ".join(text.split()).strip()
@@ -515,6 +531,7 @@ def dictate(
     watcher = threading.Thread(target=ticker, daemon=True)
     watcher.start()
 
+    note_invocation(f"dictée démarrée (moteur {engine.name}, plafond {limit:g} s)")
     started = time.monotonic()
     audio, detail, audio_seconds = record_until_silence(
         silence_seconds=silence,
@@ -524,6 +541,7 @@ def dictate(
         on_tick=tick,
     )
     progress["done"] = True
+    note_invocation(f"capture terminée : {detail} ({audio_seconds:.1f} s)")
     if audio is None:
         bubble.update("Micro indisponible", timeout_ms=5000)
         return DictationResult(False, engine=engine.name, detail=detail)
@@ -554,6 +572,7 @@ def dictate(
         )
     punctuate = bool(setting("punctuate", True))
     cleaned = clean_transcript(text, punctuate)
+    note_invocation(f"transcription ok ({len(cleaned)} caractères)")
     bubble.update(cleaned[:160], title="Dictée terminée", timeout_ms=6000)
     return DictationResult(
         True,

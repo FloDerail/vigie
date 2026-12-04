@@ -209,6 +209,25 @@ sudo linux-guardian swap --drain --yes   # vidage réel (root), si la RAM libre 
 
 Le vidage est **refusé** si la RAM disponible est inférieure à 1,5 × swap utilisé + 1 Gio, si le swap est un zram, ou s'il est déjà presque vide. Rien n'est automatique : le démon n'appelle jamais `swapoff`.
 
+### `shortcut`
+Raccourci de dictée : combinaison libre, vérification de la capture réelle par GNOME.
+
+```bash
+linux-guardian shortcut                      # état actuel
+linux-guardian shortcut --suggestions        # combinaisons proposées, avec « libre » ou « pris »
+linux-guardian shortcut --check "Super + H"  # conflit éventuel, sans rien installer
+linux-guardian shortcut --set "Super + H"    # installe, recharge GNOME, vérifie la capture
+linux-guardian shortcut --diagnose           # capture, micro, moteur, commande
+linux-guardian shortcut --remove             # retire l'entrée, sans toucher aux autres
+```
+
+| Point | Comportement |
+|---|---|
+| Normalisation | `super+t`, `Super + T`, `<Super>t` désignent la même combinaison |
+| Conflit | une combinaison déjà utilisée par GNOME (`switch-applications`, `minimize`, média…) est refusée avant écriture |
+| Capture | après installation, `gsd-media-keys` est rechargé puis le journal est relu : « capturée » ou « déjà prise par une autre application » |
+| Trace | chaque dictée écrit une ligne dans `~/.local/state/linux-guardian/dictation.log` (jamais le texte dicté) |
+
 ### `dictate`
 Parole → texte, localement.
 
@@ -379,6 +398,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-123 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
+130 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
