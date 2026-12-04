@@ -82,7 +82,7 @@ def make_cpu(**overrides) -> CpuSnapshot:
 
 def make_gpu(**overrides) -> GpuSnapshot:
     base = dict(
-        model="Intel Arc 130V (Xe2, Lunar Lake)",
+        model="Intel Arc (Xe2)",
         pci_id="8086:64a0",
         driver="xe",
         mesa_version="25.2.8",
@@ -486,10 +486,10 @@ class ReportTests(unittest.TestCase):
                 "kernel": "7.0.0-44-generic",
                 "session": "wayland",
                 "desktop": "zorin:GNOME",
-                "cpu": "Intel Core Ultra 5 226V",
+                "cpu": "Intel Core Ultra 5",
                 "memory_total_gb": 15.5,
                 "swap_total_gb": 1.9,
-                "gpu": "Intel Arc 130V",
+                "gpu": "Intel Arc",
                 "driver": "xe",
                 "mesa": "25.2.8",
                 "screens": ["DP-5 1920x1080 (actif)"],

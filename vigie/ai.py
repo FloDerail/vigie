@@ -113,11 +113,12 @@ PROVIDERS: tuple[Provider, ...] = (
 
 #: Consignes imposées à l'assistant, cohérentes avec la charte de sécurité.
 SYSTEM_INSTRUCTIONS = """Tu analyses un rapport de surveillance d'un poste Linux.
-Contexte fixe : Zorin OS 18.2 (Ubuntu 24.04), GNOME 46, session Wayland,
-Intel Core Ultra 5 226V (Lunar Lake), GPU Intel Arc 130V avec le pilote xe,
-Mesa 25.2.8, 15,2 Gio de RAM, 1,9 Gio de swap, trois écrans (1920x1080 + 1920x1080 + eDP-1).
+Contexte : il est décrit par le rapport lui-même, dans son bloc « profil »
+(distribution, noyau, session, bureau, processeur, mémoire, swap, GPU, pilote,
+Mesa, écrans). Ne présuppose aucune machine particulière : appuie-toi uniquement
+sur ces valeurs, et dis-le si le profil est incomplet.
 Symptôme étudié : gels complets (souris, clavier, affichage figés) après une à deux heures
-d'utilisation, avec Opera (20-30 onglets), Firefox, Claude Desktop et Drift.
+d'utilisation, avec plusieurs navigateurs, un éditeur de code et un logiciel de montage vidéo.
 
 Règles de réponse :
 - réponds en français, 250 mots maximum ;

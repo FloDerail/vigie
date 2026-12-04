@@ -86,7 +86,7 @@ Python 3.10+, `python3-psutil`, GTK 4 + libadwaita. Optional: `ydotool` (typing 
 terminals and Chromium), `speech-dispatcher` (voice), `lm-sensors`,
 `zram-tools`, Vosk + French model for dictation.
 
-Tested on Zorin OS 18.2 / GNOME 46 / Wayland / Intel Core Ultra 5 (Lunar Lake).
+Developed and tested on Ubuntu 24.04 / Zorin OS 18.2, GNOME 46 and Wayland, with three screens and an Intel Arc GPU (no particular hardware required).
 
 ## Privacy
 

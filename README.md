@@ -138,29 +138,31 @@ vigie blackbox --report     # ce qui s'est passé avant un blocage
 
 ---
 
-## 2. Configuration de référence (relevé réel lors du développement)
+## 2. Environnement de développement
 
-| Élément | Valeur constatée |
+Vigie ne suppose aucune machine particulière : il lit ce que le noyau expose et
+s'adapte à ce qu'il trouve (`vigie check` décrit l'installation réelle). Le
+développement et les tests se font sur un poste Linux courant :
+
+| Élément | Ordre de grandeur |
 |---|---|
-| Distribution | Zorin OS 18.2 (base Ubuntu 24.04 noble) |
-| Noyau | 7.0.0-44-generic |
-| Session | Wayland (`wayland-0`), GNOME 46 (`zorin:GNOME`) |
-| Processeur | Intel Core Ultra 5 226V, 8 cœurs logiques |
-| Mémoire | 15,2 Gio — swap 1,9 Gio (`/dev/dm-2`, LVM) |
-| GPU | Intel Lunar Lake `8086:64a0`, pilote **xe**, Mesa **25.2.8** |
-| Écrans | DP-5 (1920×1080 @ 60 Hz), HDMI-A-1 (1920×1080 @ 60 Hz), eDP-1 (1920×1200, désactivé) |
-| Capteurs | `thinkpad` (CPU/GPU/ventilateurs), `coretemp`, `nvme`, `iwlwifi` |
-| Audio | PipeWire + ALSA (`arecord`), micro numérique |
-| Accessibilité | `toolkit-accessibility = true` (nécessaire à l'écriture dictée) |
+| Distribution | Ubuntu 24.04 / Zorin OS 18.2 |
+| Bureau | GNOME 46, session Wayland |
+| Écrans | trois écrans (deux externes 1920×1080, un intégré) |
+| Processeur | Intel Core Ultra, iGPU Arc avec le pilote `xe` |
+| Mémoire | 16 Gio de RAM, swap modeste |
+| Stockage | SSD NVMe |
+| Audio et accessibilité | PipeWire, accessibilité GTK activée |
 
 **Constats de diagnostic relevés pendant l'audit :**
 
-- **swap saturée** (1,9 Gio / 1,9 Gio) avec RAM à ~86 % : scénario typique d'un gel par épuisement mémoire ;
-- **OOM killer actif** : 30 événements sur 3 jours, tuant `claude-desktop` et Opera ;
-- **pression E/S élevée** (`io some avg300 ≈ 35 %`), cohérente avec un swap qui martèle le NVMe ;
-- **démarrages non propres**, dont une session de 1 seconde — signature d'un arrêt brutal ;
+- **swap saturée** avec RAM presque pleine : scénario typique d'un gel par épuisement mémoire ;
+- **OOM killer actif** : plusieurs dizaines d'événements en quelques jours, tuant tour à tour
+  un navigateur et une application d'assistance ;
+- **pression E/S élevée**, cohérente avec un swap qui martèle le SSD ;
+- **démarrages non propres**, dont une session de quelques secondes — signature d'un arrêt brutal ;
 - erreurs graphiques rares mais réelles : `xe … [CRTC:150:pipe A] DSB 0 poll error` ;
-- eDP-1 connecté mais désactivé (3 écrans physiques, 2 actifs).
+- un connecteur interne resté connecté mais désactivé (trois écrans physiques, deux actifs).
 
 ---
 
