@@ -160,6 +160,15 @@ def _active_frame() -> tuple[Atspi.Accessible | None, str, str]:
     return None, "", ""
 
 
+def active_app() -> tuple[str, str]:
+    """Application et fenêtre actives — sert aux garde-fous d'injection."""
+    try:
+        _frame, app_name, window_name = _active_frame()
+    except Exception:  # noqa: BLE001
+        return "", ""
+    return app_name, window_name
+
+
 def find_target() -> tuple[TypingTarget, Atspi.Accessible | None]:
     """Repère le champ éditable qui a le focus dans la fenêtre active."""
     if not accessibility_active():

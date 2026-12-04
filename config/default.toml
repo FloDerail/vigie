@@ -143,6 +143,8 @@ type_into_field = true
 notify = true
 # Majuscule initiale et point final automatiques.
 punctuate = true
+# Injection clavier (ydotool) là où AT-SPI ne voit aucun champ : terminal, Chromium.
+keyboard_injection = true
 # Bulle d'état : fenêtre flottante XWayland (visible même en « Ne pas déranger »).
 bubble = true
 # Position de la bulle : "bas" (centre-bas de l'écran principal) ou "haut".

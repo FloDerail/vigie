@@ -189,6 +189,20 @@ linux-guardian free --dry-run
 
 Le cache de pages n'est pas de la mémoire perdue ; `drop_caches` n'est jamais exécuté.
 
+### `inject`
+Écrit un texte au clavier dans la fenêtre focalisée (vérification de ydotool, hors dictée).
+
+```bash
+linux-guardian inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre cible
+```
+
+| Point | Comportement |
+|---|---|
+| Prérequis | paquet `ydotool` + `sudo bash scripts/setup-ydotool.sh` (règle udev `uaccess`, sans sudo permanent) |
+| Sécurité | refus dans les fenêtres Linux Guardian, texte borné à 4 000 caractères, transmis par l'entrée standard, `shell=False` |
+| Limite | les accents dépendent de la table de ydotool 0.1.8 ; sinon préférer l'accessibilité de l'application |
+| Réglage | `dictation.keyboard_injection = false` désactive l'injection automatique pendant la dictée |
+
 ### `swap`
 Diagnostic du swap : occupation, appareils, swappiness, **applications dont les pages y sont**, et vidage conditionnel (simulation par défaut).
 
@@ -355,6 +369,7 @@ Durcissement appliqué par l'unité : `NoNewPrivileges`, `PrivateTmp`, `ProtectS
 |---|---|---|
 | `install.sh` | installation utilisateur complète, vérification des dépendances, service, entrée de menu, icône et épinglage dans la barre des tâches | `--dry-run`, `--no-service`, `--no-dock` |
 | `uninstall.sh` | arrêt et suppression du service, lanceurs, entrée de menu, icône et épinglage ; données conservées par défaut | `--purge`, `--keep-service`, `--dry-run` |
+| `setup-ydotool.sh` | accès à `/dev/uinput` pour l'utilisateur de la session locale (règle udev `uaccess`), prérequis de l'injection clavier ; rien n'est accordé aux autres comptes | `--dry-run` (sans root), `--revert` |
 | `setup-zram.sh` | installe et active zram (swap compressé en RAM) : paquet `systemd-zram-generator`, `/etc/systemd/zram-generator.conf`, réglages `vm.swappiness`/`vm.page-cluster`, activation immédiate ; le swap disque reste en secours | `--dry-run` (sans root), `--revert` |
 | `update.sh` | sauvegarde de la base, récupération git éventuelle, tests unitaires, redémarrage | — |
 
@@ -401,6 +416,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-138 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
+144 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.

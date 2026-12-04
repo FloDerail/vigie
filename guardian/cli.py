@@ -546,6 +546,29 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
     return 0 if ok else 1
 
 
+def cmd_inject(args: argparse.Namespace) -> int:
+    """Écrit un texte au clavier dans la fenêtre qui a le focus (test de ydotool)."""
+    from . import injection
+
+    ok, detail = injection.available()
+    if not ok:
+        print(detail)
+        return 1
+    delay = max(0, int(args.delay))
+    if delay:
+        print(f"Injection dans {delay} s — placez le curseur dans la fenêtre cible.")
+        time.sleep(delay)
+    typed, typed_detail = injection.type_text(args.text)
+    print(typed_detail)
+    if typed and any(ord(character) > 127 for character in args.text):
+        print(
+            "Note : le texte contient des caractères accentués. Si le résultat est incorrect "
+            "dans cette application, activez son accessibilité (chrome://accessibility) ou "
+            "utilisez une application compatible AT-SPI."
+        )
+    return 0 if typed else 1
+
+
 def cmd_dictate(args: argparse.Namespace) -> int:
     """Dictée vocale locale (parole → texte), sans envoi audio sur Internet."""
     from .config import load_config as _load
@@ -599,22 +622,31 @@ def cmd_dictate(args: argparse.Namespace) -> int:
 
     write_into_field = args.type or bool(config.get("dictation.type_into_field", True))
     if write_into_field:
-        from .typing import chromium_without_accessibility, find_target, insert_text
+        from . import injection
+        from .typing import active_app, chromium_without_accessibility, find_target, insert_text
 
         ok, detail = insert_text(result.text)
         print(f"Écriture dans le champ actif : {detail}")
         if not ok:
+            app_name, window_name = active_app()
             target, _node = find_target()
-            if chromium_without_accessibility(target.app):
-                print(
-                    f"{target.app} n'expose aucun champ tant que son mode accessibilité est "
-                    "désactivé : chrome://accessibility → « Global accessibility mode »."
-                )
-            elif target.app and "terminal" in f"{target.app} {target.window}".lower():
-                print(
-                    "Un terminal n'expose pas de champ modifiable : le texte reste affiché ici, "
-                    "copiez-le depuis cette sortie (Ctrl+Maj+C)."
-                )
+            allowed = bool(config.get("dictation.keyboard_injection", True))
+            self_window = "linux guardian" in f"{app_name} {window_name}".lower()
+            if self_window:
+                print("Fenêtre Linux Guardian : injection refusée.")
+            elif not allowed:
+                print("Injection clavier désactivée (dictation.keyboard_injection = false).")
+            else:
+                typed, typed_detail = injection.type_text(result.text)
+                if typed:
+                    print(f"Injection clavier : {typed_detail}")
+                else:
+                    print(f"Injection clavier impossible : {typed_detail}")
+                    if chromium_without_accessibility(target.app):
+                        print(
+                            f"{target.app} n'expose aucun champ : activez « Global accessibility mode » "
+                            "dans chrome://accessibility, ou autorisez ydotool (scripts/setup-ydotool.sh)."
+                        )
 
     if args.notify or bool(config.get("dictation.notify", True)):
         body = result.text[:180] if not write_into_field else "Texte inséré dans le champ actif."
@@ -859,6 +891,9 @@ def build_parser() -> argparse.ArgumentParser:
     free = subparsers.add_parser("free", help="libérer ce qui peut l'être et lire la mémoire réelle")
     free.add_argument("--dry-run", action="store_true")
 
+    inject = subparsers.add_parser("inject", help="écrire un texte au clavier (test de ydotool)")
+    inject.add_argument("text", help="texte à taper dans la fenêtre focalisée")
+    inject.add_argument("--delay", type=int, default=5, help="délai avant frappe (secondes, défaut 5)")
     dictate = subparsers.add_parser("dictate", help="dictée vocale locale (parole → texte)")
     dictate.add_argument("--seconds", type=float, default=None, help="plafond en secondes (0 = illimité)")
     dictate.add_argument("--engine", default=None, help="whisper.cpp, openai-whisper ou vosk")
@@ -945,6 +980,7 @@ COMMANDS = {
     "free": cmd_free,
     "swap": cmd_swap,
     "dictate": cmd_dictate,
+    "inject": cmd_inject,
     "shortcut": cmd_shortcut,
     "settings": cmd_settings,
     "ai-providers": cmd_ai_providers,

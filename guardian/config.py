@@ -98,6 +98,7 @@ FALLBACK: dict[str, Any] = {
         "type_into_field": True,
         "notify": True,
         "punctuate": True,
+        "keyboard_injection": True,
         "bubble": True,
         "bubble_anchor": "bas",
     },

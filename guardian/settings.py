@@ -241,6 +241,14 @@ SETTINGS: tuple[Setting, ...] = (
         help="Le texte n'est inséré que si un champ éditable a réellement le focus.",
     ),
     Setting(
+        key="dictation.keyboard_injection",
+        label="Injection clavier (terminaux, Chromium)",
+        kind=BOOL,
+        default=True,
+        group="voice",
+        help="Utilise ydotool pour écrire là où AT-SPI ne voit aucun champ (terminal, Opera/Chrome sans accessibilité).",
+    ),
+    Setting(
         key="dictation.punctuate",
         label="Majuscule initiale et point final",
         kind=BOOL,

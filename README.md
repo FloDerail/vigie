@@ -287,7 +287,18 @@ Même réglage dans **Préférences → Voix et dictée → Combinaison de dict�
 | Firefox | oui, si un champ a le focus | arbre visité sans limite de 4 000 nœuds |
 | Chrome, Chromium, Opera, Brave, Electron | après activation de l'accessibilité | `chrome://accessibility` → « Global accessibility mode » ; sinon l'application n'expose aucun champ (message explicite dans la sortie) |
 | Terminaux (VTE, GNOME Terminal) | non | un terminal n'expose pas de champ modifiable : le texte reste affiché pour copie |
-| Écriture réellement universelle | passerelle à choisir | `ydotool` (frappes clavier, paquet + règle udev) ou moteur IBus — modification système, décidée par vous |
+| Écriture réellement universelle | **ydotool installé** | `injection.py` écrit de vraies frappes clavier dans la fenêtre focalisée : terminaux, Chromium sans accessibilité, Electron |
+
+**Injection clavier (ydotool)** — pour les applications qui n'exposent aucun champ :
+
+```bash
+sudo apt install ydotool                 # paquet officiel Ubuntu/Zorin
+sudo bash scripts/setup-ydotool.sh       # règle udev « uaccess » : accès à /dev/uinput
+                                         # pour l'utilisateur de la session locale SEULEMENT
+linux-guardian inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
+```
+
+Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian, le texte est borné à 4 000 caractères et transmis par l'entrée standard. Les caractères accentués dépendent de la table de frappe de ydotool 0.1.8 : si le résultat est incorrect dans une application, son mode accessibilité reste la meilleure voie. Désactivable par `dictation.keyboard_injection = false`.
 
 **Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent pas le texte. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
 
@@ -387,6 +398,7 @@ linux-guardian timeline --minutes 60
 linux-guardian report --hours 24 --format html --open
 linux-guardian simulate | disable-corrections | enable-corrections
 linux-guardian settings [--set clé=valeur] [--restart]
+linux-guardian inject "texte" [--delay 5]
 linux-guardian dictate | shortcut --status
 linux-guardian ask "question" | ai-providers
 linux-guardian voice-test | voice-on | voice-off
@@ -443,7 +455,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-138 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
+144 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -457,7 +469,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 138 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 144 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

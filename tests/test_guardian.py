@@ -850,6 +850,68 @@ class SilenceRecordingTests(unittest.TestCase):
             audio.unlink()
 
 
+class InjectionTests(unittest.TestCase):
+    """Injection clavier (ydotool) : conditions vérifiées, texte passé par stdin."""
+
+    def test_unavailable_without_ydotool(self) -> None:
+        from guardian import injection
+
+        with mock.patch("guardian.injection.shutil.which", return_value=None):
+            ok, detail = injection.available()
+        self.assertFalse(ok)
+        self.assertIn("ydotool absent", detail)
+
+    def test_unavailable_without_uinput_access(self) -> None:
+        from guardian import injection
+
+        with mock.patch("guardian.injection.shutil.which", return_value="/usr/bin/ydotool"), mock.patch(
+            "guardian.injection.os.path.exists", return_value=True
+        ), mock.patch("guardian.injection.os.access", return_value=False):
+            ok, detail = injection.available()
+        self.assertFalse(ok)
+        self.assertIn("/dev/uinput", detail)
+
+    def test_type_text_passes_through_stdin(self) -> None:
+        from guardian import injection
+
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
+            "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
+        ) as runner:
+            ok, detail = injection.type_text("Bonjour à tous")
+        self.assertTrue(ok, detail)
+        command = runner.call_args[0][0]
+        self.assertEqual(command[:2], ["ydotool", "type"])
+        self.assertIn("--file", command)
+        self.assertEqual(runner.call_args.kwargs["stdin"], "Bonjour à tous")
+
+    def test_type_text_reports_failure(self) -> None:
+        from guardian import injection
+
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
+            "guardian.injection.run",
+            return_value=mock.Mock(returncode=1, stdout="", stderr="failed to open uinput"),
+        ):
+            ok, detail = injection.type_text("test")
+        self.assertFalse(ok)
+        self.assertIn("injection refusée", detail)
+
+    def test_type_text_bounds(self) -> None:
+        from guardian import injection
+
+        self.assertFalse(injection.type_text("   ")[0])
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")):
+            ok, detail = injection.type_text("a" * (injection.MAX_CHARS + 1))
+        self.assertFalse(ok)
+        self.assertIn("trop long", detail)
+
+    def test_settings_expose_keyboard_injection(self) -> None:
+        from guardian import settings
+        from guardian.config import load_config
+
+        self.assertIn("dictation.keyboard_injection", settings.BY_KEY)
+        self.assertTrue(load_config().get("dictation.keyboard_injection"))
+
+
 class TypingReachTests(unittest.TestCase):
     """Recherche du champ focalisé : arbres profonds (navigateurs) et position de la bulle."""
 
