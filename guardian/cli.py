@@ -642,9 +642,9 @@ def cmd_dictate(args: argparse.Namespace) -> int:
                     print(f"Injection clavier : {typed_detail}")
                 else:
                     print(f"Injection clavier impossible : {typed_detail}")
-                    if chromium_without_accessibility(target.app):
+                    if chromium_without_accessibility(target.application):
                         print(
-                            f"{target.app} n'expose aucun champ : activez « Global accessibility mode » "
+                            f"{target.application} n'expose aucun champ : activez « Global accessibility mode » "
                             "dans chrome://accessibility, ou autorisez ydotool (scripts/setup-ydotool.sh)."
                         )
 
