@@ -21,7 +21,6 @@ SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DRY_RUN=0
 NO_SERVICE=0
 NO_DOCK=0
-NO_SHORTCUT=0
 NO_ZRAM=0
 WITH_ZRAM=0
 for argument in "$@"; do
@@ -29,7 +28,6 @@ for argument in "$@"; do
     --dry-run) DRY_RUN=1 ;;
     --no-service) NO_SERVICE=1 ;;
     --no-dock) NO_DOCK=1 ;;
-    --no-shortcut) NO_SHORTCUT=1 ;;
     --with-zram) WITH_ZRAM=1 ;;
     --no-zram) NO_ZRAM=1 ;;
     -h|--help)
@@ -37,7 +35,6 @@ for argument in "$@"; do
       echo "  --dry-run      affiche les actions sans rien modifier"
       echo "  --no-service   n'installe pas le service systemd utilisateur"
       echo "  --no-dock      n'épingle pas l'icône dans la barre des tâches GNOME"
-      echo "  --no-shortcut  n'enregistre pas le raccourci de dictée (Super+T)"
       echo "  --with-zram    installe zram (swap compressé en RAM) sans poser la question"
       echo "  --no-zram      ne propose pas zram"
       exit 0 ;;
@@ -191,16 +188,6 @@ else
       echo "        journalctl --user -u vigie.service -n 40 --no-pager" >&2
     fi
   fi
-fi
-
-# --- 6 bis. raccourci de dictée -------------------------------------------
-echo
-if [ "$NO_SHORTCUT" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
-  echo "==> Raccourci de dictée (combinaison testée sur cette machine)"
-  "$PROJECT_DIR/bin/vigie" shortcut --auto 2>/dev/null | sed 's/^/    /' || \
-    "$PROJECT_DIR/bin/vigie" shortcut --set "Ctrl + Alt + H" 2>/dev/null | sed 's/^/    /' || true
-else
-  echo "==> Raccourci de dictée : ignoré"
 fi
 
 # --- 6 ter. zram : proposé, jamais imposé ---------------------------------

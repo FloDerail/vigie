@@ -10,7 +10,7 @@ gi.require_version("Gtk", "4.0")
 
 from gi.repository import Gtk  # noqa: E402
 
-from .. import dictation, process_control  # noqa: E402
+from .. import process_control  # noqa: E402
 from ..util import human_mb  # noqa: E402
 
 
@@ -234,7 +234,6 @@ class SystemPanel(Gtk.Box):
         on_check_updates: Callable[[], None],
         on_open_updates: Callable[[], None],
         on_maintenance: Callable[[str], None],
-        on_dictate: Callable[[], None],
         on_ai: Callable[[], None],
     ) -> None:
         super().__init__(orientation=Gtk.Orientation.VERTICAL, spacing=18)
@@ -299,26 +298,19 @@ class SystemPanel(Gtk.Box):
         maintenance_box.append(self.maintenance_status)
         self.append(maintenance_card)
 
-        # --- dictée ---
-        dictation_card, dictation_box = _card("Dictée vocale (parole → texte, locale)")
-        self.dictation_status = Gtk.Label(label="", xalign=0)
-        self.dictation_status.set_wrap(True)
-        self.dictation_status.add_css_class("muted")
-        dictation_box.append(self.dictation_status)
-
-        dictation_actions = Gtk.Box(orientation=Gtk.Orientation.HORIZONTAL, spacing=8)
-        self.dictate_button = Gtk.Button(label="Dicter 8 secondes")
-        self.dictate_button.connect("clicked", lambda _b: on_dictate())
-        dictation_actions.append(self.dictate_button)
-
+        # La dictée vocale est une application séparée : Plume.
+        ai_card, ai_box = _card("Analyse par un assistant")
+        ai_note = Gtk.Label(
+            label="La dictée vocale est assurée par Plume (dépôt séparé).",
+            xalign=0,
+        )
+        ai_note.add_css_class("muted")
+        ai_box.append(ai_note)
         ai_button = Gtk.Button(label="Analyser avec l'IA…")
         ai_button.add_css_class("flat")
         ai_button.connect("clicked", lambda _b: on_ai())
-        dictation_actions.append(ai_button)
-        dictation_box.append(dictation_actions)
-        self.append(dictation_card)
-
-        self.refresh_dictation(None)
+        ai_box.append(ai_button)
+        self.append(ai_card)
 
     # --- états ------------------------------------------------------------
     def set_updates_checking(self, running: bool) -> None:
@@ -356,21 +348,3 @@ class SystemPanel(Gtk.Box):
     def set_maintenance(self, text: str) -> None:
         self.maintenance_status.set_text(text)
 
-    def refresh_dictation(self, config: Any) -> None:
-        state = dictation.describe_state(config)
-        if state["ready"]:
-            engines = ", ".join(state["engines"])  # type: ignore[arg-type]
-            self.dictation_status.set_text(
-                f"Prêt : capture {state['capture']}, moteur {engines}. "
-                "L'audio reste sur la machine et le fichier est effacé après transcription."
-            )
-            self.dictate_button.set_sensitive(True)
-        else:
-            hint = str(state["hint"]).splitlines()
-            message = (
-                f"Capture micro : {state['capture'] or 'aucune'}. "
-                f"Moteurs installés : {', '.join(state['engines']) or 'aucun'}.\n"
-                + (hint[1] if len(hint) > 1 else hint[0] if hint else "")
-            )
-            self.dictation_status.set_text(message)
-            self.dictate_button.set_sensitive(False)

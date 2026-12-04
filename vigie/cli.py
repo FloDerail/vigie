@@ -564,183 +564,6 @@ def cmd_settings(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_shortcut(args: argparse.Namespace) -> int:
-    """Gère le raccourci clavier de dictée : installer, changer, diagnostiquer."""
-    from . import shortcuts
-
-    if args.remove:
-        ok, detail = shortcuts.remove()
-        print(detail)
-        return 0 if ok else 1
-
-    if args.suggestions:
-        print("Combinaisons proposées :")
-        for binding, label, note in shortcuts.SUGGESTIONS:
-            taken = shortcuts.conflicts(binding)
-            state = f"pris : {', '.join(taken[:2])}" if taken else "libre"
-            print(f"  {label:22s} {binding:22s} {state}{' — ' + note if note else ''}")
-        return 0
-
-    if args.check:
-        cleaned, error = shortcuts.validate_binding(args.check)
-        if error:
-            print(f"Combinaison refusée : {error}")
-            return 2
-        taken = shortcuts.conflicts(cleaned)
-        print(f"{cleaned} : " + (f"déjà utilisé par {', '.join(taken[:3])}" if taken else "libre"))
-        return 0 if not taken else 1
-
-    if args.diagnose:
-        for line in shortcuts.diagnose():
-            print(line)
-        return 0
-
-    if args.auto:
-        print("Recherche d'une combinaison réellement capturable (quelques secondes)…")
-        binding, detail = shortcuts.pick_available()
-        print(detail if binding else f"aucune combinaison libre : {detail}")
-        return 0 if binding else 1
-
-    wanted = args.set or (args.binding if args.install else "")
-    if not wanted:
-        current = shortcuts.state()
-        print(f"Raccourci installé : {'oui' if current.installed else 'non'}")
-        if current.installed:
-            print(f"  combinaison : {current.binding}")
-            print(f"  commande    : {current.command}")
-        print("\nChanger   : vigie shortcut --set \"Super + H\"")
-        print("Proposer  : vigie shortcut --suggestions")
-        print("Diagnostic: vigie shortcut --diagnose")
-        return 0
-
-    ok, detail = shortcuts.apply_binding(wanted)
-    print(detail)
-    if ok:
-        cleaned, _error = shortcuts.validate_binding(wanted)
-        print("Appuyez sur cette combinaison dans un champ de texte pour dicter.")
-        print(f"Désactivation : vigie shortcut --remove   (combinaison {cleaned})")
-    else:
-        print("Essayez une autre combinaison : vigie shortcut --suggestions")
-    return 0 if ok else 1
-
-
-def cmd_inject(args: argparse.Namespace) -> int:
-    """Écrit un texte au clavier dans la fenêtre qui a le focus (test de ydotool)."""
-    from . import injection
-
-    ok, detail = injection.available()
-    if not ok:
-        print(detail)
-        return 1
-    delay = max(0, int(args.delay))
-    if delay:
-        print(f"Injection dans {delay} s — placez le curseur dans la fenêtre cible.")
-        time.sleep(delay)
-    typed, typed_detail = injection.type_text(args.text)
-    print(typed_detail)
-    if typed and any(ord(character) > 127 for character in args.text):
-        print(
-            "Note : le texte contient des caractères accentués. Si le résultat est incorrect "
-            "dans cette application, activez son accessibilité (chrome://accessibility) ou "
-            "utilisez une application compatible AT-SPI."
-        )
-    return 0 if typed else 1
-
-
-def cmd_dictate(args: argparse.Namespace) -> int:
-    """Dictée vocale locale (parole → texte), sans envoi audio sur Internet."""
-    from .config import load_config as _load
-    from . import delivery
-    from .dictation import describe_state, dictate
-    from .notifications import build_speaker
-    from .util import run as _run
-
-    config = _load()
-    state = describe_state(config)
-
-    if args.target:
-        from .typing import environment_ok, find_target
-
-        target, _node = find_target()
-        print(f"Fenêtre active : {target.window or '—'}")
-        print(f"Champ ciblé    : {target.label}")
-        print(f"Détail         : {target.detail}")
-        ready, detail = environment_ok()
-        print(f"Écriture directe : {'oui' if ready else 'non'} — {detail}")
-        return 0 if target.found else 1
-
-    if args.state:
-        from .hud import describe as describe_hud
-
-        print(f"Capture micro : {state['capture'] or 'aucune'}")
-        print(f"Moteurs       : {', '.join(state['engines']) or 'aucun'}")
-        print(f"Arrêt         : au silence ({float(config.get('dictation.silence_seconds', 1.2)):g} s)")
-        print(f"Plafond       : {float(config.get('dictation.max_seconds', 120) or 0):.0f} s (0 = illimité)")
-        print(f"Bulle         : {describe_hud(config)['mode']}")
-        print(f"Prêt          : {'oui' if state['ready'] else 'non'}")
-        if state["hint"]:
-            print()
-            print(state["hint"])
-        return 0
-
-    if not state["ready"]:
-        print(state["hint"])
-        return 1
-
-    silence = float(config.get("dictation.silence_seconds", 1.2) or 1.2)
-    limit = float(args.seconds) if args.seconds is not None else float(config.get("dictation.max_seconds", 0) or 0)
-    ceiling = f", plafond {limit:.0f} s" if limit > 0 else ""
-    print(f"Parlez maintenant… (arrêt après {silence:g} s de silence{ceiling})")
-    result = dictate(seconds=args.seconds, config=config, engine_name=args.engine or "")
-    if not result.ok:
-        print(f"Échec ({result.engine}) : {result.detail}")
-        return 1
-
-    print(f"\nTranscription ({result.engine}, {result.seconds:.1f} s) :")
-    print(f"  {result.text}")
-
-    write_into_field = (
-        args.type or bool(config.get("dictation.type_into_field", True))
-    ) and not args.no_type
-    delivered = delivery.deliver(
-        result.text, config, write=write_into_field, speak=True if args.speak else None
-    )
-    if write_into_field:
-        print(f"Écriture dans le champ actif : {delivered.write_detail}")
-    if delivered.speak_detail:
-        print(f"Lecture vocale : {delivered.speak_detail}")
-
-    if args.notify or bool(config.get("dictation.notify", True)):
-        body = result.text[:180] if not write_into_field else "Texte inséré dans le champ actif."
-        _run(
-            ["notify-send", "--app-name", "Vigie", "--urgency", "low",
-             "--icon", "audio-input-microphone-symbolic", "Dictée", body],
-            timeout=5,
-        )
-
-    answer = ""
-    if args.ask or bool(config.get("dictation.then_ask", False)):
-        from .ai import ask
-
-        print("\nEnvoi à l'assistant IA…")
-        ai_result = ask(result.text, config, hours=float(config.get("ai.hours", 6)))
-        if ai_result.ok:
-            answer = ai_result.text
-            print(answer)
-        else:
-            print(f"Analyse impossible : {ai_result.error}")
-
-    if args.speak or bool(config.get("ai.speak", False)):
-        speaker = build_speaker(config)
-        speaker.enabled = True
-        speaker.min_severity = "info"
-        speaker.cooldown_seconds = 0.0
-        spoken = answer or ("" if delivered.spoken else result.text)
-        if spoken:
-            speaker.announce(spoken[:240], severity="info", title="")
-    return 0
-
-
 def cmd_ai_providers(_args: argparse.Namespace) -> int:
     """Liste les assistants IA utilisables en ligne de commande."""
     from .ai import describe_providers
@@ -963,45 +786,10 @@ def build_parser() -> argparse.ArgumentParser:
     free = subparsers.add_parser("free", help="libérer ce qui peut l'être et lire la mémoire réelle")
     free.add_argument("--dry-run", action="store_true")
 
-    inject = subparsers.add_parser("inject", help="écrire un texte au clavier (test de ydotool)")
-    inject.add_argument("text", help="texte à taper dans la fenêtre focalisée")
-    inject.add_argument("--delay", type=int, default=5, help="délai avant frappe (secondes, défaut 5)")
-    dictate = subparsers.add_parser("dictate", help="dictée vocale locale (parole → texte)")
-    dictate.add_argument("--seconds", type=float, default=None, help="plafond en secondes (0 = illimité)")
-    dictate.add_argument("--engine", default=None, help="whisper.cpp, openai-whisper ou vosk")
-    dictate.add_argument("--ask", action="store_true", help="envoyer la transcription à l'assistant IA")
-    dictate.add_argument("--speak", action="store_true", help="prononcer la réponse")
-    dictate.add_argument("--state", action="store_true", help="afficher l'état de la dictée")
-    dictate.add_argument(
-        "--type", action="store_true", help="écrire la transcription dans le champ actif (AT-SPI)"
-    )
-    dictate.add_argument(
-        "--no-type",
-        dest="no_type",
-        action="store_true",
-        help="ne pas écrire dans le champ actif (la phrase reste lue à voix haute)",
-    )
-    dictate.add_argument("--notify", action="store_true", help="afficher une notification après la dictée")
-    dictate.add_argument("--target", action="store_true", help="afficher le champ qui recevrait le texte")
-
     settings_parser = subparsers.add_parser("settings", help="réglages : voix, dictée, seuils, protection, IA")
     settings_parser.add_argument("--set", nargs="+", metavar="clé=valeur", help="modifier des réglages")
     settings_parser.add_argument("--json", action="store_true", help="sortie JSON des valeurs actuelles")
     settings_parser.add_argument("--restart", action="store_true", help="redémarrer le service après modification")
-    shortcut = subparsers.add_parser("shortcut", help="raccourci clavier de dictée (Super+T)")
-    shortcut.add_argument("--install", action="store_true", help="installer le raccourci")
-    shortcut.add_argument("--remove", action="store_true", help="retirer le raccourci")
-    shortcut.add_argument("--status", action="store_true", help="afficher l'état du raccourci")
-    short_binding = 'combinaison libre, ex. "Super + H" ou "Ctrl+Alt+D"'
-    shortcut.add_argument("--binding", default="<Super>t", help=f"{short_binding} (avec --install)")
-    shortcut.add_argument("--set", default=None, metavar="COMBINAISON", help=short_binding)
-    shortcut.add_argument("--suggestions", action="store_true", help="combinaisons proposées et libres")
-    shortcut.add_argument("--check", default=None, metavar="COMBINAISON", help="vérifier un conflit sans installer")
-    shortcut.add_argument("--diagnose", action="store_true", help="diagnostic complet (capture, micro, moteur)")
-    shortcut.add_argument(
-        "--auto", action="store_true", help="tester les combinaisons proposées et installer la première qui fonctionne"
-    )
-
     subparsers.add_parser("ai-providers", help="assistants IA disponibles en ligne de commande")
     ask_parser = subparsers.add_parser("ask", help="faire analyser le diagnostic par un assistant IA")
     ask_parser.add_argument("question", nargs="*", help="question posée à l'assistant")
@@ -1058,9 +846,6 @@ COMMANDS = {
     "free": cmd_free,
     "swap": cmd_swap,
     "blackbox": cmd_blackbox,
-    "dictate": cmd_dictate,
-    "inject": cmd_inject,
-    "shortcut": cmd_shortcut,
     "settings": cmd_settings,
     "ai-providers": cmd_ai_providers,
     "ask": cmd_ask,

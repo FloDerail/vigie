@@ -35,8 +35,8 @@ vigie dashboard
 | Mises à jour | Détection apt / flatpak / snap, **lecture seule** |
 | Boîte noire | Une ligne JSON toutes les 5 s sur disque (mémoire, swap, PSI, charge, 3 plus gros processus) : après un gel complet, `vigie blackbox --report` dit **quand** la machine a cessé de répondre et **dans quel état** |
 | Alerte avant le gel | Plusieurs signaux faibles (swap saturé + pression mémoire + disque lent + mémoire quasi nulle) déclenchent **une** alerte claire, avec les coupables nommés |
-| Dictée | Parole → texte locale (Vosk) : **écrit** dans l'éditeur actif et **prononce** la phrase — raccourci **Super + T** |
 | Voix | Annonces vocales d'alertes (speech-dispatcher) |
+| Dictée vocale | Assurée par **[Plume](../plume)**, application séparée : parole → texte écrit dans n'importe quelle fenêtre |
 | IA | Analyse du diagnostic par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini, Ollama) |
 | Historique | SQLite local, rapports JSON et HTML anonymisés |
 
@@ -119,7 +119,7 @@ vigie/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/vigie.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 175 tests unitaires
+├── tests/                          # 104 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -290,76 +290,19 @@ dans `[thresholds.freeze]`.
 
 ---
 
-## 8. Dictée vocale — comme Windows + H
+## 8. Dictée vocale : elle vit dans Plume
 
-**Moteur installé** : Vosk, modèle français (`vosk-model-small-fr-0.22`, 66 Mio), dans `~/.local/share/vigie/venv`. **100 % hors ligne** : l'audio ne quitte jamais la machine, le fichier temporaire est effacé.
-
-| Élément | État |
-|---|---|
-| Capture | `arecord` (ALSA), repli `pw-record` (PipeWire) |
-| Reconnaissance | Vosk français, local |
-| Écriture | **AT-SPI** : insertion directe dans le champ qui a le focus |
-| Raccourci | testé à l'installation (`shortcut --auto`), personnalisable ensuite |
+La dictée (parole → texte écrit partout, avec lecture de la phrase) est
+désormais une application **séparée**, `Plume`, dans son propre dépôt. Vigie
+garde son périmètre : mémoire, swap, CPU, GPU, écrans, disque, alertes, boîte
+noire et récupération.
 
 ```bash
-vigie dictate                 # enregistre puis écrit dans le champ actif
-vigie dictate --target        # quel champ recevrait le texte ?
-vigie dictate --state         # micro, moteur, interpréteur
-vigie dictate --ask --speak   # transcrit, interroge l'IA, prononce la réponse
+plume state        # micro, moteur Vosk, écriture, voix, raccourci
+plume dictate      # dicter : écrit et prononce
 ```
 
-**Aucune durée imposée** : vous parlez aussi longtemps que vous voulez. L'écoute s'arrête d'elle-même **1,2 s après votre dernier mot** (`dictation.silence_seconds`), et abandonne si rien n'est dit pendant 8 s (`dictation.start_timeout_seconds`). Le seuil de parole est calibré sur le bruit ambiant de la pièce, sans réglage manuel. Un plafond de sécurité optionnel existe (`dictation.max_seconds`, `0` = aucune limite).
-
-**Bulle d'état** : dès le raccourci, une petite bulle apparaît **au centre, en bas de l'écran principal** (`dictation.bubble_anchor = "bas"`, ou `"haut"`), et la transcription **s'affiche au fil de l'eau** — « « bonjour ceci est un test » » — puis le texte final. La reconnaissance est continue : le fichier audio n'est plus décodé une seconde fois après l'arrêt.
-
-C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Vigie retombe automatiquement sur une notification native.
-
-**Changer de raccourci** : une combinaison peut être refusée par GNOME même absente de ses schémas, parce qu'une autre application la garde — le journal affiche alors `Failed to grab accelerator`. Vigie rechargera le service par sa cible systemd, puis relira le journal pour **vérifier la capture réelle** avant d'annoncer que c'est prêt.
-
-```bash
-vigie shortcut --auto                 # essaie les combinaisons et garde la première qui marche
-vigie shortcut --suggestions          # combinaisons proposées, conflits GNOME affichés
-vigie shortcut --check "Super + H"    # conflit connu, sans installer
-vigie shortcut --set "Ctrl + Alt + D" # installer et vérifier la capture
-vigie shortcut --diagnose             # service, capture, micro, moteur, commande
-```
-
-Deux règles internes, apprises à la dure : le rechargement passe par `org.gnome.SettingsDaemon.MediaKeys.target` (l'unité refuse `start`/`stop` manuels) et **on ne tue jamais `gsd-media-keys`** — `Restart=on-failure` ne relance pas un arrêt propre, ce qui couperait volume, luminosité et tous les raccourcis de la session.
-
-Même réglage dans **Préférences → Voix et dictée → Combinaison de dictée** (liste proposée avec « libre / pris », ou saisie libre `Super + H`, `Ctrl+Alt+D`). Les combinaisons déjà utilisées par GNOME sont refusées avant toute écriture.
-
-**Ponctuation dictée** : les mots prononcés deviennent des signes — « virgule » `,`, « point » `.`, « point final » `.`, « point d'interrogation » `?`, « point d'exclamation » `!`, « point-virgule » `;`, « deux points » `:`, « ouvrez/fermez la parenthèse » `( )`, « ouvrez/fermez les guillemets » `« »`, « nouvelle ligne » retour à la ligne — avec les espaces insécables du français et une majuscule en début de phrase. Les expressions figées sont épargnées : « un point de vue », « au point », « il reste un point à voir ». Réglage : `dictation.spoken_punctuation` (défaut `true`).
-
-**Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Vigie. Sinon le texte reste affiché pour copie manuelle. Le contrôle porte sur le **nom de l'application**, jamais sur le titre : un terminal affichant « >> Vigie system monitor » ou un onglet Firefox « Vigie - GitHub » restent utilisables.
-
-**Où le texte arrive réellement** (AT-SPI, sans injecter de frappes clavier) :
-
-| Application | Écriture directe | Détail |
-|---|---|---|
-| Éditeurs GTK (Text Editor, gedit), champs GTK | oui | insertion au curseur |
-| Firefox | oui, si un champ a le focus | arbre visité sans limite de 4 000 nœuds |
-| Chrome, Chromium, Opera, Brave, Electron | après activation de l'accessibilité | `chrome://accessibility` → « Global accessibility mode » ; sinon l'application n'expose aucun champ (message explicite dans la sortie) |
-| Terminaux (VTE, GNOME Terminal) | non | un terminal n'expose pas de champ modifiable : le texte reste affiché pour copie |
-| Écriture réellement universelle | **ydotool installé** | `injection.py` écrit de vraies frappes clavier dans la fenêtre focalisée : terminaux, Chromium sans accessibilité, Electron |
-
-**Injection clavier (ydotool)** — pour les applications qui n'exposent aucun champ :
-
-```bash
-sudo apt install ydotool                 # paquet officiel Ubuntu/Zorin
-sudo bash scripts/setup-ydotool.sh       # règle udev « uaccess » : accès à /dev/uinput
-                                         # pour l'utilisateur de la session locale SEULEMENT
-vigie inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
-```
-
-Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Vigie et le texte est borné à 4 000 caractères. `ydotool 0.1.8` frappe en **table américaine** : sur un clavier français, « é » devient « 2 » et « a » devient « q ». `keymap.py` lit donc la disposition réelle (`xmodmap -pke`) et **traduit le texte** avant de le transmettre par stdin à `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q`, « B » → `B`, les lettres à touche morte (ê, â, ë, ï…) sont composées touche morte + lettre, et `— … ’ « »` sont remplacés par `- ... ' " "`. Vérifié sur cette machine : « Voilà l'été à Zürich, garçon ! » ressort **exactement** ainsi dans un éditeur.
-
-Deux limites assumées, signalées dans le message de résultat : les caractères qui exigent **AltGr** (`€ @ # { } | ~`) sont écrits en toutes lettres (« euros », « arobase »…) et les **majuscules accentuées** (`É À Ç Ê`) passent par la lettre nue (`E A C E`). Désactivable par `dictation.keyboard_injection = false`.
-
-**La dictée parle et écrit** : après la transcription, `delivery.py` écrit le texte (AT-SPI, puis clavier si l'application n'expose aucun champ) **et** le prononce avec la voix configurée dans `[voice]` (langue, débit, volume). L'écriture et la parole sont indépendantes : si un éditeur refuse le texte, la phrase est quand même lue, et inversement. Réglages : `dictation.speak_transcript` (défaut `true`, case « Lire la transcription à voix haute ») et `dictation.type_into_field`. Le fichier d'état `VOICE_DISABLED` ne coupe que les annonces d'alertes, pas la lecture d'une dictée. Dans le tableau de bord, la livraison a lieu pendant que la fenêtre visée a encore le focus : aucune fenêtre de Vigie ne le vole.
-
-**Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent le texte que par l'injection clavier. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
-
----
+Plume s'installe seul et fonctionne sans Vigie (et inversement).
 
 ## 9. Analyse assistée par un assistant IA
 
@@ -527,7 +470,7 @@ destination contenait déjà des fichiers ; aucun ancien dossier n'est supprimé
 cd ~/vigie && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-175 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation dictée), écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements), livraison (écriture puis parole), boîte noire (instantanés sans donnée personnelle, rotation à deux fichiers, détection des trous, rapport) et alerte « risque de gel » (un signal isolé reste silencieux, deux avertissent, trois passent en critique).
+104 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation dictée), écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements), livraison (écriture puis parole), boîte noire (instantanés sans donnée personnelle, rotation à deux fichiers, détection des trous, rapport) et alerte « risque de gel » (un signal isolé reste silencieux, deux avertissent, trois passent en critique).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -541,7 +484,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> vigie && cd vigie
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 175 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 104 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/vigie/` et `~/.local/share/vigie/`.
