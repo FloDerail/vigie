@@ -14,7 +14,7 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from .. import __version__, dictation, paths, process_control, updates  # noqa: E402
+from .. import __version__, delivery, dictation, paths, process_control, updates  # noqa: E402
 from ..config import load_config  # noqa: E402
 from ..database import Database  # noqa: E402
 from ..recovery import RecoveryManager  # noqa: E402
@@ -480,20 +480,30 @@ class GuardianWindow(Adw.ApplicationWindow):
             result = dictation.dictate(
                 seconds=float(self.config.get("dictation.max_seconds", 0) or 0), config=self.config
             )
-            GLib.idle_add(self._dictation_ready, result)
+            # Écriture et lecture faites ici, pendant que la fenêtre cible a
+            # encore le focus : présenter une fenêtre du tableau de bord le
+            # retirerait et le texte partirait au mauvais endroit.
+            delivered = delivery.deliver(result.text, self.config) if result.ok else None
+            GLib.idle_add(self._dictation_ready, result, delivered)
 
         threading.Thread(target=worker, daemon=True).start()
 
-    def _dictation_ready(self, result) -> bool:
+    def _dictation_ready(self, result, delivered=None) -> bool:
         if not result.ok:
             self._toast(f"Dictée : {result.detail}")
             return False
-        self._toast(f"Transcription : {result.text}")
-        if self._ai_window is None:
-            self._open_ai_window()
+        if delivered is None:
+            self._toast(f"Transcription : {result.text}")
+            return False
+        marks = []
+        if delivered.written:
+            marks.append("écrit")
+        if delivered.spoken:
+            marks.append("lu")
+        suffix = f" ({', '.join(marks)})" if marks else f" — {delivered.summary()}"
+        self._toast(f"Transcription : {result.text}{suffix}")
         if self._ai_window is not None:
             self._ai_window.entry.set_text(result.text)
-            self._ai_window.present()
         return False
 
     # --- rafraîchissement -------------------------------------------------

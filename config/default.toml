@@ -135,6 +135,8 @@ vosk_model = "~/.local/share/linux-guardian/models/vosk-model-small-fr-0.22"
 # Interpréteur utilisé pour les moteurs Python (vider = environnement de l'application).
 python = ""
 openai_whisper_model = "base"
+# Lire la transcription à voix haute (spd-say, voix de l'option [voice]).
+speak_transcript = true
 # Envoyer automatiquement la transcription à l'assistant IA.
 then_ask = false
 # Écrire la transcription dans le champ actif (AT-SPI, comme Windows + H).

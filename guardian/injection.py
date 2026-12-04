@@ -21,12 +21,15 @@ from __future__ import annotations
 import os
 import shutil
 
+from . import keymap
 from .util import run
 
 #: Longueur maximale injectée d'un coup (une dictée reste courte).
 MAX_CHARS = 4000
 #: Pause entre deux frappes : trop court, certains terminaux perdent des touches.
 KEY_DELAY_MS = 8
+#: Nombre maximal de touches envoyées à `ydotool` en une fois.
+CHUNK_KEYS = 800
 
 
 def available() -> tuple[bool, str]:
@@ -57,6 +60,28 @@ def type_text(text: str, key_delay_ms: int = KEY_DELAY_MS) -> tuple[bool, str]:
     ok, detail = available()
     if not ok:
         return False, detail
+
+    # Frappe par codes de touches lue sur la disposition réelle : accents et
+    # ponctuation français passent, contrairement à `ydotool type` (table US).
+    layout_ok, _layout_detail = keymap.available()
+    if layout_ok:
+        keys, missing = keymap.keys_for_text(cleaned)
+        if keys:
+            for start in range(0, len(keys), CHUNK_KEYS):
+                chunk = keys[start:start + CHUNK_KEYS]
+                result = run(
+                    ["ydotool", "key", "--key-delay", str(max(1, key_delay_ms)), *chunk],
+                    timeout=180,
+                )
+                if result.returncode != 0:
+                    message = (result.stderr or result.stdout or "").strip().splitlines()
+                    reason = message[-1] if message else f"code {result.returncode}"
+                    return False, f"injection refusée : {reason[:160]}"
+            note = f"{len(cleaned)} caractères transmis au clavier"
+            if missing:
+                note += f" ({len(missing)} caractère(s) non typable(s) : {''.join(missing[:5])})"
+            return True, note
+
     result = run(
         ["ydotool", "type", "--key-delay", str(max(1, key_delay_ms)), "--file", "-"],
         timeout=90,
@@ -66,4 +91,4 @@ def type_text(text: str, key_delay_ms: int = KEY_DELAY_MS) -> tuple[bool, str]:
         message = (result.stderr or result.stdout or "").strip().splitlines()
         reason = message[-1] if message else f"code {result.returncode}"
         return False, f"injection refusée : {reason[:160]}"
-    return True, f"{len(cleaned)} caractères transmis au clavier"
+    return True, f"{len(cleaned)} caractères transmis au clavier (table par défaut)"

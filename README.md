@@ -33,7 +33,7 @@ linux-guardian dashboard
 | Applications | Mémoire proportionnelle (PSS) par application, CPU, processus bloqués (état D), fuites mémoire par régression |
 | Actions manuelles | Arrêt d'un processus (SIGTERM/SIGKILL) sur confirmation, avec garde-fous |
 | Mises à jour | Détection apt / flatpak / snap, **lecture seule** |
-| Dictée | Parole → texte locale (Vosk), écriture directe dans le champ actif — raccourci **Super + T** |
+| Dictée | Parole → texte locale (Vosk) : **écrit** dans l'éditeur actif et **prononce** la phrase — raccourci **Super + T** |
 | Voix | Annonces vocales d'alertes (speech-dispatcher) |
 | IA | Analyse du diagnostic par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini, Ollama) |
 | Historique | SQLite local, rapports JSON et HTML anonymisés |
@@ -104,6 +104,9 @@ linux-guardian/
 │   ├── updates.py                  # mises à jour en lecture seule
 │   ├── dictation.py                # parole → texte (Vosk local)
 │   ├── typing.py                   # écriture AT-SPI dans le champ actif
+│   ├── delivery.py                 # dictée : écrit puis prononce
+│   ├── injection.py                # frappes clavier ydotool (repli)
+│   ├── keymap.py                   # disposition réelle → codes de touches
 │   ├── shortcuts.py                # raccourci clavier GNOME (Super+T)
 │   ├── hud.py                      # bulle d'état (fenêtre flottante ou notification)
 │   ├── bubble_overlay.py           # fenêtre POPUP XWayland, sans vol de focus
@@ -114,7 +117,7 @@ linux-guardian/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/linux-guardian.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 88 tests unitaires
+├── tests/                          # 156 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -298,9 +301,11 @@ sudo bash scripts/setup-ydotool.sh       # règle udev « uaccess » : accès à
 linux-guardian inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
 ```
 
-Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian, le texte est borné à 4 000 caractères et transmis par l'entrée standard. Les caractères accentués dépendent de la table de frappe de ydotool 0.1.8 : si le résultat est incorrect dans une application, son mode accessibilité reste la meilleure voie. Désactivable par `dictation.keyboard_injection = false`.
+Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian et le texte est borné à 4 000 caractères. Les frappes ne passent plus par la table américaine de ydotool 0.1.8 : `keymap.py` lit la disposition réelle (`xmodmap -pke`), donc **é è ç à ù û € « - »** arrivent correctement en AZERTY, avec Maj, Verr. Maj et AltGr, et les lettres à touche morte (ê, â, ë, ï) sont composées. Le texte est envoyé par tranches de 800 touches. Désactivable par `dictation.keyboard_injection = false`.
 
-**Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent pas le texte. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
+**La dictée parle et écrit** : après la transcription, `delivery.py` écrit le texte (AT-SPI, puis clavier si l'application n'expose aucun champ) **et** le prononce avec la voix configurée dans `[voice]` (langue, débit, volume). L'écriture et la parole sont indépendantes : si un éditeur refuse le texte, la phrase est quand même lue, et inversement. Réglages : `dictation.speak_transcript` (défaut `true`, case « Lire la transcription à voix haute ») et `dictation.type_into_field`. Le fichier d'état `VOICE_DISABLED` ne coupe que les annonces d'alertes, pas la lecture d'une dictée. Dans le tableau de bord, la livraison a lieu pendant que la fenêtre visée a encore le focus : aucune fenêtre de Linux Guardian ne le vole.
+
+**Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent le texte que par l'injection clavier. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
 
 ---
 
@@ -455,7 +460,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-144 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
+156 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -469,7 +474,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 144 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 156 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

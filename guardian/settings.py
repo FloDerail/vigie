@@ -286,6 +286,14 @@ SETTINGS: tuple[Setting, ...] = (
         step=30,
     ),
     Setting(
+        key="dictation.speak_transcript",
+        label="Lire la transcription à voix haute",
+        kind=BOOL,
+        default=True,
+        group="voice",
+        help="La phrase dictée est prononcée après son écriture, pour l'entendre dans tous les éditeurs.",
+    ),
+    Setting(
         key="dictation.then_ask",
         label="Envoyer la dictée à l'assistant IA",
         kind=BOOL,

@@ -850,6 +850,168 @@ class SilenceRecordingTests(unittest.TestCase):
             audio.unlink()
 
 
+class KeymapTests(unittest.TestCase):
+    """Disposition réelle : accents, majuscules et substitutions de ponctuation."""
+
+    def setUp(self) -> None:
+        from guardian import keymap
+
+        self.keymap = keymap
+
+    def test_typographic_substitutions_are_typable(self) -> None:
+        """Tiret cadratin et points de suspension sont remplacés, pas perdus."""
+        self.assertIn("—", self.keymap.SUBSTITUTIONS)
+        self.assertIn("…", self.keymap.SUBSTITUTIONS)
+        _keys, missing = self.keymap.keys_for_text("Un — deux…")
+        self.assertEqual(missing, [])
+
+    def test_accented_letters_produce_keycodes(self) -> None:
+        keys, missing = self.keymap.keys_for_text("éé")
+        self.assertEqual(missing, [])
+        self.assertEqual(len(keys) % 2, 0)
+        self.assertTrue(all(key.endswith((":1", ":0")) for key in keys))
+
+    def test_unknown_character_is_reported(self) -> None:
+        keys, missing = self.keymap.keys_for_text("a\U0010FFFD")
+        self.assertTrue(keys)
+        self.assertEqual(len(missing), 1)
+
+    def test_unavailable_without_layout(self) -> None:
+        """Sans xmodmap exploitable, la frappe littérale reprend la main."""
+        from guardian import keymap as keymap_module
+
+        keymap_module.read_layout(refresh=True)
+        with mock.patch(
+            "guardian.keymap.run",
+            return_value=mock.Mock(returncode=1, stdout="", stderr="xmodmap: not found"),
+        ):
+            keymap_module.read_layout(refresh=True)
+            ok, detail = self.keymap.available()
+        self.assertFalse(ok)
+        self.assertIn("illisible", detail)
+        keymap_module.read_layout(refresh=True)
+
+
+class DeliveryTests(unittest.TestCase):
+    """Livraison : AT-SPI, puis clavier, puis parole — sans jamais lever."""
+
+    def _config(self, **values):
+        class _Config:
+            def __init__(self, data):
+                self.data = data
+
+            def get(self, key, default=None):
+                return self.data.get(key, default)
+
+        return _Config(values)
+
+    def test_writes_then_speaks(self) -> None:
+        from guardian import delivery
+
+        calls = []
+
+        def fake_write(text, config=None):
+            calls.append(("write", text))
+            return True, "AT-SPI"
+
+        def fake_speak(text, config=None, **kwargs):
+            calls.append(("speak", text))
+            return True, "12 caractères lus"
+
+        with mock.patch("guardian.delivery.write_text", side_effect=fake_write), mock.patch(
+            "guardian.notifications.voice.speak_text", side_effect=fake_speak
+        ):
+            result = delivery.deliver("Bonjour à tous", self._config(**{"dictation.speak_transcript": True}))
+        self.assertTrue(result.ok)
+        self.assertTrue(result.written and result.spoken)
+        self.assertEqual([name for name, _ in calls], ["write", "speak"])
+
+    def test_speech_disabled_by_setting(self) -> None:
+        from guardian import delivery
+
+        with mock.patch("guardian.delivery.write_text", return_value=(True, "AT-SPI")), mock.patch(
+            "guardian.notifications.voice.speak_text"
+        ) as speaker:
+            result = delivery.deliver("Bonjour", self._config(**{"dictation.speak_transcript": False}))
+        speaker.assert_not_called()
+        self.assertFalse(result.spoken)
+        self.assertTrue(result.written)
+
+    def test_speaks_even_when_writing_fails(self) -> None:
+        """Un éditeur qui refuse le texte ne doit pas rendre la dictée muette."""
+        from guardian import delivery
+
+        with mock.patch("guardian.delivery.write_text", return_value=(False, "champ non modifiable")), mock.patch(
+            "guardian.notifications.voice.speak_text", return_value=(True, "lu")
+        ):
+            result = delivery.deliver("Bonjour", self._config(**{"dictation.speak_transcript": True}))
+        self.assertFalse(result.written)
+        self.assertTrue(result.spoken)
+        self.assertIn("champ non modifiable", result.summary())
+
+    def test_empty_text_is_not_sent(self) -> None:
+        from guardian import delivery
+
+        with mock.patch("guardian.delivery.write_text") as writer:
+            result = delivery.deliver("   ", self._config())
+        writer.assert_not_called()
+        self.assertFalse(result.ok)
+
+    def test_write_disabled(self) -> None:
+        from guardian import delivery
+
+        with mock.patch("guardian.delivery.write_text") as writer, mock.patch(
+            "guardian.notifications.voice.speak_text", return_value=(True, "lu")
+        ):
+            result = delivery.deliver(
+                "Bonjour", self._config(**{"dictation.speak_transcript": True}), write=False
+            )
+        writer.assert_not_called()
+        self.assertIn("écriture désactivée", result.write_detail)
+        self.assertTrue(result.spoken)
+
+
+class DictationDeliveryWiringTests(unittest.TestCase):
+    """`linux-guardian dictate` écrit **et** prononce, une seule fois."""
+
+    def _args(self, **overrides):
+        base = dict(
+            target=False, state=False, seconds=None, engine=None, ask=False,
+            speak=False, type=False, no_type=False, notify=False,
+        )
+        base.update(overrides)
+        return mock.Mock(**base)
+
+    def test_dictate_writes_and_speaks(self) -> None:
+        from guardian import cli, delivery
+
+        result = mock.Mock(ok=True, text="Bonjour à tous", engine="vosk", seconds=2.0)
+        delivered = delivery.Delivery(
+            text="Bonjour à tous", written=True, write_detail="AT-SPI", spoken=True, speak_detail="14 caractères lus"
+        )
+        config = {"dictation.type_into_field": True, "dictation.speak_transcript": True,
+                  "dictation.notify": False, "dictation.then_ask": False, "ai.speak": False}
+        with mock.patch("guardian.dictation.describe_state", return_value={"ready": True, "engines": ["vosk"], "hint": ""}),              mock.patch("guardian.dictation.dictate", return_value=result),              mock.patch("guardian.delivery.deliver", return_value=delivered) as deliverer,              mock.patch("guardian.config.load_config", return_value=config):
+            code = cli.cmd_dictate(self._args())
+        self.assertEqual(code, 0)
+        self.assertEqual(deliverer.call_count, 1)
+        self.assertEqual(deliverer.call_args[0][0], "Bonjour à tous")
+        self.assertTrue(deliverer.call_args.kwargs["write"])
+        self.assertIsNone(deliverer.call_args.kwargs["speak"])
+
+    def test_no_type_still_reads(self) -> None:
+        from guardian import cli, delivery
+
+        result = mock.Mock(ok=True, text="Bonjour", engine="vosk", seconds=1.0)
+        delivered = delivery.Delivery(text="Bonjour", written=False, write_detail="écriture désactivée", spoken=True)
+        config = {"dictation.type_into_field": True, "dictation.speak_transcript": True,
+                  "dictation.notify": False, "dictation.then_ask": False, "ai.speak": False}
+        with mock.patch("guardian.dictation.describe_state", return_value={"ready": True, "engines": ["vosk"], "hint": ""}),              mock.patch("guardian.dictation.dictate", return_value=result),              mock.patch("guardian.delivery.deliver", return_value=delivered) as deliverer,              mock.patch("guardian.config.load_config", return_value=config):
+            code = cli.cmd_dictate(self._args(no_type=True))
+        self.assertEqual(code, 0)
+        self.assertFalse(deliverer.call_args.kwargs["write"])
+
+
 class InjectionTests(unittest.TestCase):
     """Injection clavier (ydotool) : conditions vérifiées, texte passé par stdin."""
 
@@ -871,18 +1033,36 @@ class InjectionTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("/dev/uinput", detail)
 
-    def test_type_text_passes_through_stdin(self) -> None:
+    def test_type_text_uses_keycode_sequences(self) -> None:
+        """Les accents passent par des codes de touches, pas par `ydotool type`."""
         from guardian import injection
 
         with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
+            "guardian.keymap.available", return_value=(True, "xmodmap")
+        ), mock.patch(
             "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
         ) as runner:
             ok, detail = injection.type_text("Bonjour à tous")
         self.assertTrue(ok, detail)
         command = runner.call_args[0][0]
-        self.assertEqual(command[:2], ["ydotool", "type"])
-        self.assertIn("--file", command)
-        self.assertEqual(runner.call_args.kwargs["stdin"], "Bonjour à tous")
+        self.assertEqual(command[:2], ["ydotool", "key"])
+        self.assertIn("--key-delay", command)
+        self.assertTrue(any(":1" in key for key in command))
+        self.assertNotIn("stdin", runner.call_args.kwargs)
+
+    def test_type_text_falls_back_to_ydotool_type(self) -> None:
+        """Sans disposition lisible, on revient à la frappe littérale."""
+        from guardian import injection
+
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
+            "guardian.keymap.available", return_value=(False, "xmodmap absent")
+        ), mock.patch(
+            "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
+        ) as runner:
+            ok, detail = injection.type_text("Bonjour")
+        self.assertTrue(ok, detail)
+        self.assertEqual(runner.call_args[0][0][:2], ["ydotool", "type"])
+        self.assertEqual(runner.call_args.kwargs["stdin"], "Bonjour")
 
     def test_type_text_reports_failure(self) -> None:
         from guardian import injection

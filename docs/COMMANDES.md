@@ -199,8 +199,9 @@ linux-guardian inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre 
 | Point | Comportement |
 |---|---|
 | Prérequis | paquet `ydotool` + `sudo bash scripts/setup-ydotool.sh` (règle udev `uaccess`, sans sudo permanent) |
-| Sécurité | refus dans les fenêtres Linux Guardian, texte borné à 4 000 caractères, transmis par l'entrée standard, `shell=False` |
-| Limite | les accents dépendent de la table de ydotool 0.1.8 ; sinon préférer l'accessibilité de l'application |
+| Sécurité | refus dans les fenêtres Linux Guardian, texte borné à 4 000 caractères, `shell=False` |
+| Accents | la disposition réelle est lue (`xmodmap -pke`) : chaque caractère devient une suite `code:1 code:0` avec Maj, Verr. Maj ou AltGr ; les touches mortes (ê, â, ë) sont composées et `—`, `…`, `’` sont remplacés |
+| Envoi | `ydotool key --key-delay N` par tranches de 800 touches ; repli sur `ydotool type --file -` si la disposition est illisible |
 | Réglage | `dictation.keyboard_injection = false` désactive l'injection automatique pendant la dictée |
 
 ### `swap`
@@ -252,7 +253,16 @@ Parole → texte, localement.
 linux-guardian dictate --state          # capture et moteurs détectés
 linux-guardian dictate --seconds 10     # enregistre puis transcrit
 linux-guardian dictate --ask --speak    # transcrit, interroge l'IA, prononce la réponse
+linux-guardian dictate --no-type        # transcrit et lit, sans écrire dans le champ actif
 ```
+
+Chaque dictée est **livrée** (`guardian/delivery.py`) : le texte est écrit dans le champ actif (AT-SPI, puis injection clavier si l'application n'expose rien) et prononcé avec la voix de `[voice]`. Les deux échecs sont indépendants et toujours expliqués dans la sortie (`Écriture dans le champ actif : …` / `Lecture vocale : …`).
+
+| Réglage | Effet |
+|---|---|
+| `dictation.type_into_field` | écrire ou non le texte dans le champ actif |
+| `dictation.speak_transcript` | lire ou non la transcription (défaut `true`) |
+| `dictation.keyboard_injection` | autoriser le repli clavier `ydotool` |
 
 Aucun moteur n'est installé par défaut : la commande explique les options (whisper.cpp, vosk, openai-whisper) et attend votre accord.
 
@@ -416,6 +426,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-144 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
+156 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.

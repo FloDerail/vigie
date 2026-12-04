@@ -168,6 +168,51 @@ class Speaker:
         return cleaned
 
 
+#: Longueur maximale lue pour une dictée (environ 20 secondes de parole).
+MAX_DICTATION_CHARS = 280
+
+
+def speak_text(text: str, config=None, max_chars: int = MAX_DICTATION_CHARS) -> tuple[bool, str]:
+    """Prononce immédiatement un texte libre (dictée), hors quota d'alertes.
+
+    Contrairement à :meth:`Speaker.announce`, aucune temporisation ni quota ne
+    s'applique : la demande vient de l'utilisateur, qui doit entendre la phrase
+    qu'il vient de dicter. La langue, le débit et le volume configurés sont
+    conservés.
+
+    Le fichier ``VOICE_DISABLED`` ne s'applique pas ici : il coupe les annonces
+    d'alertes, alors que la lecture d'une dictée est pilotée par la seule option
+    ``dictation.speak_transcript``, réglable dans les préférences.
+    """
+    spoken = Speaker.sanitize(" ".join(str(text or "").split()))
+    if not spoken:
+        return False, "rien à prononcer"
+    if len(spoken) > max_chars:
+        truncated = spoken[:max_chars]
+        cut = truncated.rfind(" ")
+        spoken = (truncated[:cut] if cut > max_chars // 2 else truncated).rstrip(" ,;:") + "…"
+
+    speaker = build_speaker(config) if config is not None else Speaker()
+    if not speaker.available:
+        return False, "spd-say absent (speech-dispatcher)"
+
+    result = run(
+        [
+            "spd-say",
+            "--language", speaker.language,
+            "--rate", str(speaker.rate),
+            "--volume", str(speaker.volume),
+            spoken,
+        ],
+        timeout=10.0,
+    )
+    if result.returncode != 0:
+        message = (result.stderr or result.stdout or "").strip().splitlines()
+        reason = message[-1] if message else f"code {result.returncode}"
+        return False, f"lecture refusée : {reason[:120]}"
+    return True, f"{len(spoken)} caractères lus"
+
+
 def build_speaker(config) -> Speaker:
     """Instancie le lecteur vocal à partir de la configuration."""
     return Speaker(

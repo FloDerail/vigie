@@ -572,6 +572,7 @@ def cmd_inject(args: argparse.Namespace) -> int:
 def cmd_dictate(args: argparse.Namespace) -> int:
     """Dictée vocale locale (parole → texte), sans envoi audio sur Internet."""
     from .config import load_config as _load
+    from . import delivery
     from .dictation import describe_state, dictate
     from .notifications import build_speaker
     from .util import run as _run
@@ -620,33 +621,16 @@ def cmd_dictate(args: argparse.Namespace) -> int:
     print(f"\nTranscription ({result.engine}, {result.seconds:.1f} s) :")
     print(f"  {result.text}")
 
-    write_into_field = args.type or bool(config.get("dictation.type_into_field", True))
+    write_into_field = (
+        args.type or bool(config.get("dictation.type_into_field", True))
+    ) and not args.no_type
+    delivered = delivery.deliver(
+        result.text, config, write=write_into_field, speak=True if args.speak else None
+    )
     if write_into_field:
-        from . import injection
-        from .typing import active_app, chromium_without_accessibility, find_target, insert_text
-
-        ok, detail = insert_text(result.text)
-        print(f"Écriture dans le champ actif : {detail}")
-        if not ok:
-            app_name, window_name = active_app()
-            target, _node = find_target()
-            allowed = bool(config.get("dictation.keyboard_injection", True))
-            self_window = "linux guardian" in f"{app_name} {window_name}".lower()
-            if self_window:
-                print("Fenêtre Linux Guardian : injection refusée.")
-            elif not allowed:
-                print("Injection clavier désactivée (dictation.keyboard_injection = false).")
-            else:
-                typed, typed_detail = injection.type_text(result.text)
-                if typed:
-                    print(f"Injection clavier : {typed_detail}")
-                else:
-                    print(f"Injection clavier impossible : {typed_detail}")
-                    if chromium_without_accessibility(target.application):
-                        print(
-                            f"{target.application} n'expose aucun champ : activez « Global accessibility mode » "
-                            "dans chrome://accessibility, ou autorisez ydotool (scripts/setup-ydotool.sh)."
-                        )
+        print(f"Écriture dans le champ actif : {delivered.write_detail}")
+    if delivered.speak_detail:
+        print(f"Lecture vocale : {delivered.speak_detail}")
 
     if args.notify or bool(config.get("dictation.notify", True)):
         body = result.text[:180] if not write_into_field else "Texte inséré dans le champ actif."
@@ -673,8 +657,9 @@ def cmd_dictate(args: argparse.Namespace) -> int:
         speaker.enabled = True
         speaker.min_severity = "info"
         speaker.cooldown_seconds = 0.0
-        spoken = answer or result.text
-        speaker.announce(spoken[:240], severity="info", title="")
+        spoken = answer or ("" if delivered.spoken else result.text)
+        if spoken:
+            speaker.announce(spoken[:240], severity="info", title="")
     return 0
 
 
@@ -902,6 +887,12 @@ def build_parser() -> argparse.ArgumentParser:
     dictate.add_argument("--state", action="store_true", help="afficher l'état de la dictée")
     dictate.add_argument(
         "--type", action="store_true", help="écrire la transcription dans le champ actif (AT-SPI)"
+    )
+    dictate.add_argument(
+        "--no-type",
+        dest="no_type",
+        action="store_true",
+        help="ne pas écrire dans le champ actif (la phrase reste lue à voix haute)",
     )
     dictate.add_argument("--notify", action="store_true", help="afficher une notification après la dictée")
     dictate.add_argument("--target", action="store_true", help="afficher le champ qui recevrait le texte")
