@@ -1,13 +1,23 @@
-"""Frappe de texte par codes de touches, selon la disposition clavier réelle.
+"""Frappe de texte sur la disposition clavier réelle, via `ydotool type`.
 
-`ydotool type` (0.1.8) utilise une table américaine : les caractères accentués
-français y sont perdus. Ici, la table est lue depuis X (`xmodmap -pke`), donc
-elle correspond **à la disposition active** (AZERTY, QWERTZ, Dvorak…), et chaque
-caractère devient une suite de touches `code:1 code:0`, avec Maj ou AltGr si la
-touche l'exige. Les caractères obtenus par touche morte (ê, â, ë…) sont composés.
+`ydotool 0.1.8` frappe des touches de la table **américaine** : sur un clavier
+français, « é » devient « 2 » et « a » devient « q ». La parade consiste à
+traduire le texte avant de le confier à `ydotool type` : chaque caractère est
+remplacé par le caractère américain dont la touche produit le caractère voulu
+sur la disposition active (« é » → « 2 », « à » → « 0 », « a » → « q »).
 
-Aucune donnée n'est interprétée par un shell : les suites sont passées en
-arguments à `ydotool key`.
+La correspondance est lue sur X (`xmodmap -pke`), donc elle suit la disposition
+réellement configurée (AZERTY, QWERTZ, Dvorak…), et non une table figée.
+
+Limites assumées, annoncées à l'utilisateur :
+
+* les caractères qui exigent **AltGr** (€, @, #, {…) ne peuvent pas être
+  produits par `ydotool type`, qui ne gère que Maj : ils sont remplacés par un
+  équivalent français lisible (€ → « euros », @ → « arobase ») ;
+* les **majuscules accentuées** (É, À, Ç…) passent par la lettre nue et sont
+  signalées comme approximées ;
+* les lettres à **touche morte** (ê, â, ë…) sont composées, comme le ferait un
+  utilisateur : touche morte puis lettre.
 """
 
 from __future__ import annotations
@@ -18,166 +28,107 @@ from dataclasses import dataclass, field
 
 from .util import run
 
-#: Codes des modificateurs (evdev).
-KEY_SHIFT = 42
-KEY_RIGHT_SHIFT = 54
-KEY_ALTGR = 100
-KEY_RIGHT_ALTGR = 108
-KEY_CAPS = 66
-
-#: Caractère → nom de keysym X11.
-KEYSYMS: dict[str, str] = {
-    " ": "space",
-    "\n": "Return",
-    "\t": "Tab",
-    "!": "exclam",
-    '"': "quotedbl",
-    "#": "numbersign",
-    "$": "dollar",
-    "%": "percent",
-    "&": "ampersand",
-    "'": "apostrophe",
-    "(": "parenleft",
-    ")": "parenright",
-    "*": "asterisk",
-    "+": "plus",
-    ",": "comma",
-    "-": "minus",
-    ".": "period",
-    "/": "slash",
-    ":": "colon",
-    ";": "semicolon",
-    "<": "less",
-    "=": "equal",
-    ">": "greater",
-    "?": "question",
-    "@": "at",
-    "[": "bracketleft",
-    "\\": "backslash",
-    "]": "bracketright",
-    "^": "asciicircum",
-    "_": "underscore",
-    "`": "grave",
-    "{": "braceleft",
-    "|": "bar",
-    "}": "braceright",
-    "~": "asciitilde",
-    "é": "eacute",
-    "É": "Eacute",
-    "è": "egrave",
-    "È": "Egrave",
-    "ê": "ecircumflex",
-    "Ê": "Ecircumflex",
-    "â": "acircumflex",
-    "Â": "Acircumflex",
-    "î": "icircumflex",
-    "Î": "Icircumflex",
-    "ô": "ocircumflex",
-    "Ô": "Ocircumflex",
-    "û": "ucircumflex",
-    "Û": "Ucircumflex",
-    "ë": "ediaeresis",
-    "Ë": "Ediaeresis",
-    "ï": "idiaeresis",
-    "Ï": "Idiaeresis",
-    "ü": "udiaeresis",
-    "Ü": "Udiaeresis",
-    "ÿ": "ydiaeresis",
-    "ç": "ccedilla",
-    "Ç": "Ccedilla",
-    "à": "agrave",
-    "À": "Agrave",
-    "ù": "ugrave",
-    "Ù": "Ugrave",
-    "œ": "oe",
-    "Œ": "OE",
-    "«": "guillemotleft",
-    "»": "guillemotright",
-    "°": "degree",
-    "€": "EuroSign",
-    "§": "section",
-    "…": "ellipsis",
-    "’": "rightsinglequotemark",
+#: Table américaine : code evdev → caractère sans Maj (source : ydotool type).
+US_UNSHIFTED: dict[int, str] = {
+    2: "1", 3: "2", 4: "3", 5: "4", 6: "5", 7: "6", 8: "7", 9: "8", 10: "9",
+    11: "0", 12: "-", 13: "=", 16: "q", 17: "w", 18: "e", 19: "r", 20: "t",
+    21: "y", 22: "u", 23: "i", 24: "o", 25: "p", 26: "[", 27: "]", 28: "\n",
+    30: "a", 31: "s", 32: "d", 33: "f", 34: "g", 35: "h", 36: "j", 37: "k",
+    38: "l", 39: ";", 40: "'", 41: "`", 43: "\\", 44: "z", 45: "x", 46: "c",
+    47: "v", 48: "b", 49: "n", 50: "m", 51: ",", 52: ".", 53: "/", 57: " ",
+    15: "\t",
 }
 
-#: Majuscules accentuées : obtenues avec Verr. Maj sur la minuscule correspondante.
-UPPER_ACCENTS: dict[str, str] = {
-    "É": "é",
-    "È": "è",
-    "Ê": "ê",
-    "Â": "â",
-    "Î": "î",
-    "Ô": "ô",
-    "Û": "û",
-    "Ë": "ë",
-    "Ï": "ï",
-    "Ü": "ü",
-    "Ÿ": "ÿ",
-    "Ç": "ç",
-    "À": "à",
-    "Ù": "ù",
-    "Œ": "œ",
+#: Même table avec Maj.
+US_SHIFTED: dict[int, str] = {
+    2: "!", 3: "@", 4: "#", 5: "$", 6: "%", 7: "^", 8: "&", 9: "*", 10: "(",
+    11: ")", 12: "_", 13: "+", 26: "{", 27: "}", 39: ":", 40: '"', 41: "~",
+    43: "|", 51: "<", 52: ">", 53: "?",
 }
 
-#: Remplaçants quand la touche n'existe pas sur la disposition active.
+#: Nom de keysym X11 → caractère. Les lettres et chiffres se nomment eux-mêmes.
+KEYSYM_CHARS: dict[str, str] = {
+    "space": " ", "Tab": "\t", "Return": "\n", "KP_Enter": "\n",
+    "exclam": "!", "quotedbl": '"', "numbersign": "#", "dollar": "$",
+    "percent": "%", "ampersand": "&", "apostrophe": "'", "parenleft": "(",
+    "parenright": ")", "asterisk": "*", "plus": "+", "comma": ",",
+    "minus": "-", "period": ".", "slash": "/", "colon": ":", "semicolon": ";",
+    "less": "<", "equal": "=", "greater": ">", "question": "?", "at": "@",
+    "bracketleft": "[", "backslash": "\\", "bracketright": "]", "asciicircum": "^",
+    "underscore": "_", "grave": "`", "braceleft": "{", "bar": "|",
+    "braceright": "}", "asciitilde": "~", "eacute": "é", "egrave": "è",
+    "agrave": "à", "ugrave": "ù", "ccedilla": "ç", "ecircumflex": "ê",
+    "acircumflex": "â", "icircumflex": "î", "ocircumflex": "ô",
+    "ucircumflex": "û", "ediaeresis": "ë", "idiaeresis": "ï", "udiaeresis": "ü",
+    "ydiaeresis": "ÿ", "oe": "œ", "ae": "æ", "guillemotleft": "«",
+    "guillemotright": "»", "EuroSign": "€", "dead_circumflex": "^",
+    "dead_diaeresis": "¨", "dead_grave": "`", "dead_acute": "´",
+    "dead_tilde": "~", "dead_cedilla": "¸",
+}
+
+#: Remplaçants typographiques (aucune perte de sens, aucune touche exotique).
 SUBSTITUTIONS: dict[str, str] = {
-    "—": " - ",
-    "–": "-",
-    "…": "...",
-    "\u00a0": " ",
-    "’": "'",
-    "“": '"',
-    "”": '"',
-    "•": "-",
+    "—": " - ", "–": "-", "…": "...", "\u00a0": " ", "’": "'", "“": '"',
+    "”": '"', "•": "-", "«": '"', "»": '"',
 }
 
-#: Caractères à composer avec une touche morte : caractère → (touche morte, base).
+#: Caractères inaccessibles par `ydotool type` (AltGr) → équivalent prononcé.
+ALTGR_WORDS: dict[str, str] = {
+    "€": " euros ", "@": " arobase ", "#": " dièse ", "{": "(", "}": ")",
+    "|": "/", "\\": "/", "~": "-", "µ": " micro ", "§": " paragraphe ",
+    "°": " degrés ", "`": "'", "^": "'", "¨": '"', "´": "'", "¸": ",",
+}
+
+#: Majuscules accentuées : la lettre nue est écrite, et l'approximation annoncée.
+APPROXIMATIONS: dict[str, str] = {
+    "É": "E", "È": "E", "Ê": "E", "Ë": "E", "À": "A", "Â": "A", "Ù": "U",
+    "Û": "U", "Ü": "U", "Ç": "C", "Î": "I", "Ï": "I", "Ô": "O", "Ÿ": "Y",
+    "Œ": "OE", "Æ": "AE", "ü": "u", "Ü": "U", "ÿ": "y",
+}
+
+#: Lettres obtenues par une touche morte : caractère → (touche morte, base).
 COMPOSE: dict[str, tuple[str, str]] = {
-    "ê": ("dead_circumflex", "e"),
-    "Ê": ("dead_circumflex", "E"),
-    "â": ("dead_circumflex", "a"),
-    "Â": ("dead_circumflex", "A"),
-    "î": ("dead_circumflex", "i"),
-    "Î": ("dead_circumflex", "I"),
-    "ô": ("dead_circumflex", "o"),
-    "Ô": ("dead_circumflex", "O"),
-    "û": ("dead_circumflex", "u"),
-    "Û": ("dead_circumflex", "U"),
-    "ë": ("dead_diaeresis", "e"),
-    "Ë": ("dead_diaeresis", "E"),
-    "ï": ("dead_diaeresis", "i"),
-    "Ï": ("dead_diaeresis", "I"),
-    "ü": ("dead_diaeresis", "u"),
-    "Ü": ("dead_diaeresis", "U"),
+    "ê": ("dead_circumflex", "e"), "â": ("dead_circumflex", "a"),
+    "î": ("dead_circumflex", "i"), "ô": ("dead_circumflex", "o"),
+    "û": ("dead_circumflex", "u"), "ë": ("dead_diaeresis", "e"),
+    "ï": ("dead_diaeresis", "i"), "ü": ("dead_diaeresis", "u"),
     "ÿ": ("dead_diaeresis", "y"),
 }
 
-
-def _letters() -> None:
-    """Complète la table pour les lettres et chiffres (keysym = caractère)."""
-    for code in range(ord("a"), ord("z") + 1):
-        KEYSYMS.setdefault(chr(code), chr(code))
-        KEYSYMS.setdefault(chr(code - 32), chr(code))
-    for digit in "0123456789":
-        KEYSYMS.setdefault(digit, digit)
-
-
-_letters()
+#: Colonnes de `xmodmap -pke` utilisées et modificateur correspondant.
+#: 0 = aucune, 1 = Maj, 4 = AltGr, 5 = Maj + AltGr.
+LEVELS: tuple[tuple[int, str], ...] = ((0, ""), (1, "Maj"), (4, "AltGr"), (5, "Maj+AltGr"))
 
 
 @dataclass
 class Layout:
-    """Correspondance keysym → touches, lue sur la disposition active."""
+    """Correspondance caractère → (code evdev, colonne), lue sur X."""
 
-    #: keysym → (code de touche, niveau) ; niveau 0 = aucune, 1 = Maj, 4 = AltGr.
-    keysyms: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: caractère → (code evdev, colonne) ; colonne 0 = sans modificateur.
+    chars: dict[str, tuple[int, int]] = field(default_factory=dict)
+    #: nom de touche morte → (code evdev, colonne).
+    dead: dict[str, tuple[int, int]] = field(default_factory=dict)
     source: str = ""
 
-    def keys_for(self, keysym: str) -> tuple[int, int] | None:
-        return self.keysyms.get(keysym)
+    def find(self, char: str) -> tuple[int, int] | None:
+        return self.chars.get(char)
 
 
 _layout: Layout | None = None
+
+
+def _chars_of(name: str) -> str:
+    """Caractère produit par un keysym X11 ('' si inconnu)."""
+    if name in ("NoSymbol", ""):
+        return ""
+    if len(name) == 1:
+        return name
+    if name.startswith("U") and len(name) >= 5:
+        try:
+            return chr(int(name[1:], 16))
+        except ValueError:
+            return ""
+    return KEYSYM_CHARS.get(name, "")
 
 
 def read_layout(refresh: bool = False) -> Layout:
@@ -205,83 +156,103 @@ def read_layout(refresh: bool = False) -> Layout:
             keycode = int(parts[0].split()[1])
         except (IndexError, ValueError):
             continue
+        # ydotool parle en codes evdev ; xmodmap en codes X11 (décalage de 8).
+        evdev = keycode - 8
+        if evdev <= 0:
+            continue
         symbols = parts[1].split()
-        # Niveaux utiles : 0 (none), 1 (Maj), 4 (AltGr), 5 (Maj+AltGr).
-        for level, symbol in ((0, 0), (1, 1), (4, 4), (5, 5)):
-            if level < len(symbols):
-                name = symbols[level]
-                if name and name != "NoSymbol" and name not in layout.keysyms:
-                    layout.keysyms[name] = (keycode, symbol)
+        # Les colonnes 0 et 1 sont prioritaires : moins de modificateurs.
+        for column, _label in LEVELS:
+            if column >= len(symbols):
+                continue
+            name = symbols[column]
+            if name in ("NoSymbol", ""):
+                continue
+            if name.startswith("dead_"):
+                layout.dead.setdefault(name, (evdev, column))
+                continue
+            char = _chars_of(name)
+            if char and char not in layout.chars:
+                layout.chars[char] = (evdev, column)
     layout.source = "xmodmap"
     _layout = layout
     return layout
 
 
-def _press(keycode: int, level: int) -> list[str]:
-    """Séquence de touches pour un caractère, modificateurs compris."""
-    modifiers: list[list[int]] = []
-    if level in (1, 5):
-        modifiers.append([KEY_SHIFT])
-    if level in (4, 5):
-        modifiers.append([KEY_ALTGR])
-    sequence: list[str] = []
-    for group in modifiers:
-        for code in group:
-            sequence.append(f"{code}:1")
-    sequence.append(f"{keycode}:1")
-    sequence.append(f"{keycode}:0")
-    for group in reversed(modifiers):
-        for code in reversed(group):
-            sequence.append(f"{code}:0")
-    return sequence
+def available() -> tuple[bool, str]:
+    """La disposition est-elle exploitable pour traduire le texte ?"""
+    layout = read_layout()
+    if not layout.chars:
+        return False, f"disposition clavier illisible ({layout.source})"
+    return True, f"disposition lue ({len(layout.chars)} caractères)"
 
 
-def keys_for_text(text: str) -> tuple[list[str], list[str]]:
-    """Convertit un texte en séquence `code:1 code:0` pour `ydotool key`.
+def _shifted_token(evdev: int) -> str | None:
+    """Caractère américain obtenu avec Maj sur ce code de touche."""
+    if evdev in US_SHIFTED:
+        return US_SHIFTED[evdev]
+    plain = US_UNSHIFTED.get(evdev)
+    if plain and plain.isalpha():
+        return plain.upper()
+    return None
 
-    Renvoie (touches, caractères non typables). Les caractères inconnus sont
-    signalés plutôt que remplacés silencieusement.
+
+def _token(char: str, layout: Layout) -> str | None:
+    """Caractère américain à envoyer pour obtenir `char` (None si impossible).
+
+    `ydotool type` prend du texte : il choisit lui-même Maj quand le caractère
+    américain l'exige. On renvoie donc le caractère américain, pas un code.
+    """
+    found = layout.find(char)
+    if found is None:
+        return None
+    evdev, column = found
+    if column == 0:
+        return US_UNSHIFTED.get(evdev)
+    if column == 1:
+        return _shifted_token(evdev)
+    return None  # AltGr : `ydotool type` ne sait pas le maintenir.
+
+
+def translate(text: str) -> tuple[str, list[str], list[str]]:
+    """Traduit un texte pour `ydotool type`.
+
+    Renvoie ``(texte américain, caractères impossibles, caractères approximés)``.
     """
     layout = read_layout()
-    keys: list[str] = []
+    output: list[str] = []
     missing: list[str] = []
-    for character in text:
-        # Majuscules accentuées : Verr. Maj est plus fiable que les niveaux XKB.
-        lower = UPPER_ACCENTS.get(character)
-        if lower is not None:
-            lowered_keys, _lowered = keys_for_text(lower)
-            if lowered_keys:
-                keys.extend([f"{KEY_CAPS}:1", f"{KEY_CAPS}:0"])
-                keys.extend(lowered_keys)
-                keys.extend([f"{KEY_CAPS}:1", f"{KEY_CAPS}:0"])
+    approximated: list[str] = []
+    for char in str(text or ""):
+        for piece in SUBSTITUTIONS.get(char, char):
+            token = _token(piece, layout)
+            if token is not None:
+                output.append(token)
                 continue
-        keysym = KEYSYMS.get(character)
-        found = layout.keys_for(keysym) if keysym else None
-        if found is not None:
-            keycode, level = found
-            keys.extend(_press(keycode, level))
-            continue
-        composition = COMPOSE.get(character)
-        if composition is not None:
-            dead, base = composition
-            dead_key = layout.keys_for(dead)
-            base_key = layout.keys_for(KEYSYMS.get(base, base))
-            if dead_key is not None and base_key is not None:
-                keys.extend(_press(*dead_key))
-                keys.extend(_press(*base_key))
-                continue
-        substitute = SUBSTITUTIONS.get(character)
-        if substitute is not None:
-            substitute_keys, _missing = keys_for_text(substitute)
-            keys.extend(substitute_keys)
-            continue
-        missing.append(character)
-    return keys, missing
-
-
-def available() -> tuple[bool, str]:
-    """La frappe par codes de touches est-elle exploitable ?"""
-    layout = read_layout()
-    if not layout.keysyms:
-        return False, f"disposition clavier illisible ({layout.source})"
-    return True, f"disposition lue ({len(layout.keysyms)} touches)"
+            composition = COMPOSE.get(piece)
+            if composition is not None:
+                dead_keys = layout.dead.get(composition[0])
+                base_token = _token(composition[1], layout)
+                if dead_keys is not None and base_token is not None:
+                    dead_token = _token(_chars_of(composition[0]), layout)
+                    # La touche morte est saisie par son propre caractère US.
+                    if dead_token is None:
+                        dead_token = US_UNSHIFTED.get(dead_keys[0]) if dead_keys[1] == 0 else None
+                    if dead_token is not None:
+                        output.append(dead_token + base_token)
+                        continue
+            if piece in ALTGR_WORDS:
+                words = ALTGR_WORDS[piece]
+                if all(_token(letter, layout) is not None for letter in words):
+                    output.extend(_token(letter, layout) for letter in words)
+                    approximated.append(piece)
+                    continue
+            if piece in APPROXIMATIONS:
+                letter = APPROXIMATIONS[piece]
+                tokens = [_token(item, layout) for item in letter]
+                if all(token is not None for token in tokens):
+                    output.extend(tokens)
+                    approximated.append(piece)
+                    continue
+            missing.append(piece)
+    return "".join(output), missing, approximated

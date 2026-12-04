@@ -851,42 +851,65 @@ class SilenceRecordingTests(unittest.TestCase):
 
 
 class KeymapTests(unittest.TestCase):
-    """Disposition réelle : accents, majuscules et substitutions de ponctuation."""
+    """Disposition réelle traduite pour `ydotool type` (table américaine)."""
 
     def setUp(self) -> None:
         from guardian import keymap
 
         self.keymap = keymap
+        self.layout = keymap.Layout(
+            chars={
+                "a": (16, 0),   # touche « q » américaine
+                "b": (48, 0),
+                "é": (3, 0),    # touche « 2 » américaine
+                "A": (16, 1),   # Maj + « q »
+                "?": (50, 1),   # Maj + « m » sur un clavier français
+                "€": (18, 4),   # AltGr : hors de portée de `ydotool type`
+                "B": (48, 1),
+                " ": (57, 0),
+                ".": (52, 0),
+            },
+            dead={"dead_circumflex": (26, 0)},
+            source="test",
+        )
 
-    def test_typographic_substitutions_are_typable(self) -> None:
-        """Tiret cadratin et points de suspension sont remplacés, pas perdus."""
-        self.assertIn("—", self.keymap.SUBSTITUTIONS)
-        self.assertIn("…", self.keymap.SUBSTITUTIONS)
-        _keys, missing = self.keymap.keys_for_text("Un — deux…")
-        self.assertEqual(missing, [])
+    def test_letter_maps_through_american_table(self) -> None:
+        self.assertEqual(self.keymap._token("a", self.layout), "q")
+        self.assertEqual(self.keymap._token("b", self.layout), "b")
 
-    def test_accented_letters_produce_keycodes(self) -> None:
-        keys, missing = self.keymap.keys_for_text("éé")
+    def test_accent_maps_to_its_american_key(self) -> None:
+        self.assertEqual(self.keymap._token("é", self.layout), "2")
+
+    def test_uppercase_letter_uses_shifted_american_letter(self) -> None:
+        self.assertEqual(self.keymap._token("A", self.layout), "Q")
+
+    def test_altgr_character_is_unreachable(self) -> None:
+        self.assertIsNone(self.keymap._token("€", self.layout))
+
+    def test_translate_keeps_text_readable(self) -> None:
+        with mock.patch("guardian.keymap.read_layout", return_value=self.layout):
+            texte, missing, _approximated = self.keymap.translate("Bé a…")
+        self.assertNotIn("é", texte)          # accent remplacé par sa touche US
+        self.assertIn("2", texte)
+        self.assertNotIn("…", texte)          # points de suspension remplacés
+        self.assertIn("...", texte)
         self.assertEqual(missing, [])
-        self.assertEqual(len(keys) % 2, 0)
-        self.assertTrue(all(key.endswith((":1", ":0")) for key in keys))
 
     def test_unknown_character_is_reported(self) -> None:
-        keys, missing = self.keymap.keys_for_text("a\U0010FFFD")
-        self.assertTrue(keys)
+        with mock.patch("guardian.keymap.read_layout", return_value=self.layout):
+            _texte, missing, _approx = self.keymap.translate("\U0010FFFD")
         self.assertEqual(len(missing), 1)
 
     def test_unavailable_without_layout(self) -> None:
         """Sans xmodmap exploitable, la frappe littérale reprend la main."""
         from guardian import keymap as keymap_module
 
-        keymap_module.read_layout(refresh=True)
         with mock.patch(
             "guardian.keymap.run",
             return_value=mock.Mock(returncode=1, stdout="", stderr="xmodmap: not found"),
         ):
             keymap_module.read_layout(refresh=True)
-            ok, detail = self.keymap.available()
+            ok, detail = keymap_module.available()
         self.assertFalse(ok)
         self.assertIn("illisible", detail)
         keymap_module.read_layout(refresh=True)
@@ -1033,36 +1056,39 @@ class InjectionTests(unittest.TestCase):
         self.assertFalse(ok)
         self.assertIn("/dev/uinput", detail)
 
-    def test_type_text_uses_keycode_sequences(self) -> None:
-        """Les accents passent par des codes de touches, pas par `ydotool type`."""
+    def test_type_text_sends_translated_text_on_stdin(self) -> None:
+        """`ydotool type` reçoit le texte traduit par stdin, jamais par le shell."""
         from guardian import injection
 
-        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
-            "guardian.keymap.available", return_value=(True, "xmodmap")
-        ), mock.patch(
-            "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
-        ) as runner:
-            ok, detail = injection.type_text("Bonjour à tous")
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), \
+             mock.patch("guardian.keymap.available", return_value=(True, "disposition lue")), \
+             mock.patch(
+                 "guardian.keymap.translate", return_value=("Bonjour 0 tous", [], ["€"])
+             ), \
+             mock.patch(
+                 "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
+             ) as runner:
+            ok, detail = injection.type_text("Bonjour à tous €")
         self.assertTrue(ok, detail)
         command = runner.call_args[0][0]
-        self.assertEqual(command[:2], ["ydotool", "key"])
-        self.assertIn("--key-delay", command)
-        self.assertTrue(any(":1" in key for key in command))
-        self.assertNotIn("stdin", runner.call_args.kwargs)
+        self.assertEqual(command[:2], ["ydotool", "type"])
+        self.assertIn("--file", command)
+        self.assertEqual(runner.call_args.kwargs["input"], "Bonjour 0 tous")
+        self.assertIn("approximé", detail)
 
-    def test_type_text_falls_back_to_ydotool_type(self) -> None:
-        """Sans disposition lisible, on revient à la frappe littérale."""
+    def test_type_text_without_layout_sends_raw_text(self) -> None:
+        """Sans disposition lisible, le texte part tel quel (table américaine)."""
         from guardian import injection
 
-        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), mock.patch(
-            "guardian.keymap.available", return_value=(False, "xmodmap absent")
-        ), mock.patch(
-            "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
-        ) as runner:
+        with mock.patch("guardian.injection.available", return_value=(True, "prêt")), \
+             mock.patch("guardian.keymap.available", return_value=(False, "xmodmap absent")), \
+             mock.patch(
+                 "guardian.injection.run", return_value=mock.Mock(returncode=0, stdout="", stderr="")
+             ) as runner:
             ok, detail = injection.type_text("Bonjour")
         self.assertTrue(ok, detail)
         self.assertEqual(runner.call_args[0][0][:2], ["ydotool", "type"])
-        self.assertEqual(runner.call_args.kwargs["stdin"], "Bonjour")
+        self.assertEqual(runner.call_args.kwargs["input"], "Bonjour")
 
     def test_type_text_reports_failure(self) -> None:
         from guardian import injection

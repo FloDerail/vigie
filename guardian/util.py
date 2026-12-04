@@ -44,6 +44,7 @@ def run(
     env: dict[str, str] | None = None,
     check: bool = False,
     stdin: object | None = None,
+    input: str | None = None,
 ) -> subprocess.CompletedProcess[str]:
     """Exécute une commande **sans shell** (arguments déjà séparés).
 
@@ -59,6 +60,7 @@ def run(
             shell=False,
             check=False,
             stdin=stdin,
+            input=input,
         )
     except FileNotFoundError as exc:
         if check:

@@ -117,7 +117,7 @@ linux-guardian/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/linux-guardian.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 156 tests unitaires
+├── tests/                          # 159 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -301,7 +301,9 @@ sudo bash scripts/setup-ydotool.sh       # règle udev « uaccess » : accès à
 linux-guardian inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
 ```
 
-Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian et le texte est borné à 4 000 caractères. Les frappes ne passent plus par la table américaine de ydotool 0.1.8 : `keymap.py` lit la disposition réelle (`xmodmap -pke`), donc **é è ç à ù û € « - »** arrivent correctement en AZERTY, avec Maj, Verr. Maj et AltGr, et les lettres à touche morte (ê, â, ë, ï) sont composées. Le texte est envoyé par tranches de 800 touches. Désactivable par `dictation.keyboard_injection = false`.
+Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian et le texte est borné à 4 000 caractères. `ydotool 0.1.8` frappe en **table américaine** : sur un clavier français, « é » devient « 2 » et « a » devient « q ». `keymap.py` lit donc la disposition réelle (`xmodmap -pke`) et **traduit le texte** avant de le transmettre par stdin à `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q`, « B » → `B`, les lettres à touche morte (ê, â, ë, ï…) sont composées touche morte + lettre, et `— … ’ « »` sont remplacés par `- ... ' " "`. Vérifié sur cette machine : « Voilà l'été à Zürich, garçon ! » ressort **exactement** ainsi dans un éditeur.
+
+Deux limites assumées, signalées dans le message de résultat : les caractères qui exigent **AltGr** (`€ @ # { } | ~`) sont écrits en toutes lettres (« euros », « arobase »…) et les **majuscules accentuées** (`É À Ç Ê`) passent par la lettre nue (`E A C E`). Désactivable par `dictation.keyboard_injection = false`.
 
 **La dictée parle et écrit** : après la transcription, `delivery.py` écrit le texte (AT-SPI, puis clavier si l'application n'expose aucun champ) **et** le prononce avec la voix configurée dans `[voice]` (langue, débit, volume). L'écriture et la parole sont indépendantes : si un éditeur refuse le texte, la phrase est quand même lue, et inversement. Réglages : `dictation.speak_transcript` (défaut `true`, case « Lire la transcription à voix haute ») et `dictation.type_into_field`. Le fichier d'état `VOICE_DISABLED` ne coupe que les annonces d'alertes, pas la lecture d'une dictée. Dans le tableau de bord, la livraison a lieu pendant que la fenêtre visée a encore le focus : aucune fenêtre de Linux Guardian ne le vole.
 
@@ -460,7 +462,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-156 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
+159 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -474,7 +476,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 156 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 159 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

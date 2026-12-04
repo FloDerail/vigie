@@ -200,8 +200,9 @@ linux-guardian inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre 
 |---|---|
 | Prérequis | paquet `ydotool` + `sudo bash scripts/setup-ydotool.sh` (règle udev `uaccess`, sans sudo permanent) |
 | Sécurité | refus dans les fenêtres Linux Guardian, texte borné à 4 000 caractères, `shell=False` |
-| Accents | la disposition réelle est lue (`xmodmap -pke`) : chaque caractère devient une suite `code:1 code:0` avec Maj, Verr. Maj ou AltGr ; les touches mortes (ê, â, ë) sont composées et `—`, `…`, `’` sont remplacés |
-| Envoi | `ydotool key --key-delay N` par tranches de 800 touches ; repli sur `ydotool type --file -` si la disposition est illisible |
+| Accents | la disposition réelle est lue (`xmodmap -pke`) et le texte est **traduit** dans la table américaine de `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q` ; touches mortes composées (ê, â, ë), `— … ’` remplacés |
+| Envoi | `ydotool type --key-delay N --file -`, texte traduit par l'entrée standard, `shell=False` |
+| Limites | AltGr (`€ @ # { } | ~`) écrit en toutes lettres (« euros », « arobase ») ; majuscules accentuées (`É À Ç`) rendues par la lettre nue — les deux sont annoncés dans le résultat |
 | Réglage | `dictation.keyboard_injection = false` désactive l'injection automatique pendant la dictée |
 
 ### `swap`
@@ -426,6 +427,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-156 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
+159 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
