@@ -148,6 +148,7 @@ class Hud:
     app_name: str = "Linux Guardian"
     icon: str = MIC_ICON
     overlay: bool = False
+    config: Any = None
     _available: bool | None = None
 
     @property
@@ -199,16 +200,20 @@ class Hud:
         return result.returncode == 0
 
     # --- interne ----------------------------------------------------------
-    def _spawn_overlay(self, title: str, body: str, timeout_ms: int) -> OverlayBubble | None:
+    def _spawn_overlay(self, title: str, body: str, timeout_ms: int) -> OverlayBubble | None:  # noqa: D401
         """Lance la fenêtre flottante ; `None` si elle ne démarre pas."""
         env = dict(os.environ)
         env["GDK_BACKEND"] = "x11"
         root = str(Path(__file__).resolve().parent.parent)
         existing = env.get("PYTHONPATH", "")
         env["PYTHONPATH"] = root + (os.pathsep + existing if existing else "")
+        anchor = "bas"
+        if self.config is not None:
+            anchor = str(self.config.get("dictation.bubble_anchor", "bas") or "bas").lower()
+        extra = ["--anchor", "top" if anchor.startswith("h") else "bottom"]
         try:
             process = subprocess.Popen(  # noqa: S603 - commande constante, sans shell
-                [sys.executable, "-m", OVERLAY_MODULE],
+                [sys.executable, "-m", OVERLAY_MODULE, *extra],
                 stdin=subprocess.PIPE,
                 stdout=subprocess.DEVNULL,
                 stderr=subprocess.DEVNULL,
@@ -259,4 +264,4 @@ class Hud:
 def build_hud(config: Any = None) -> Hud:
     """Bulle activée par défaut ; `dictation.bubble = false` la désactive."""
     enabled = bool(config.get("dictation.bubble", True)) if config is not None else True
-    return Hud(enabled=enabled, overlay=True)
+    return Hud(enabled=enabled, overlay=True, config=config)

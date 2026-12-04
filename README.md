@@ -259,7 +259,7 @@ linux-guardian dictate --ask --speak   # transcrit, interroge l'IA, prononce la 
 
 **Aucune durée imposée** : vous parlez aussi longtemps que vous voulez. L'écoute s'arrête d'elle-même **1,2 s après votre dernier mot** (`dictation.silence_seconds`), et abandonne si rien n'est dit pendant 8 s (`dictation.start_timeout_seconds`). Le seuil de parole est calibré sur le bruit ambiant de la pièce, sans réglage manuel. Un plafond de sécurité optionnel existe (`dictation.max_seconds`, `0` = aucune limite).
 
-**Bulle d'état** : dès l'appui sur Super + T, une petite bulle apparaît en haut de l'écran où se trouve la souris — « 🎤 Dictée en cours / Parlez — je m'arrête quand vous vous taisez », puis « J'écoute… 4 s — silence = fin », « Transcription en cours… », et enfin le texte reconnu.
+**Bulle d'état** : dès le raccourci, une petite bulle apparaît **au centre, en bas de l'écran principal** (`dictation.bubble_anchor = "bas"`, ou `"haut"`), et la transcription **s'affiche au fil de l'eau** — « « bonjour ceci est un test » » — puis le texte final. La reconnaissance est continue : le fichier audio n'est plus décodé une seconde fois après l'arrêt.
 
 C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Linux Guardian retombe automatiquement sur une notification native.
 
@@ -278,6 +278,16 @@ Deux règles internes, apprises à la dure : le rechargement passe par `org.gnom
 Même réglage dans **Préférences → Voix et dictée → Combinaison de dictée** (liste proposée avec « libre / pris », ou saisie libre `Super + H`, `Ctrl+Alt+D`). Les combinaisons déjà utilisées par GNOME sont refusées avant toute écriture.
 
 **Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Linux Guardian. Sinon le texte reste affiché pour copie manuelle.
+
+**Où le texte arrive réellement** (AT-SPI, sans injecter de frappes clavier) :
+
+| Application | Écriture directe | Détail |
+|---|---|---|
+| Éditeurs GTK (Text Editor, gedit), champs GTK | oui | insertion au curseur |
+| Firefox | oui, si un champ a le focus | arbre visité sans limite de 4 000 nœuds |
+| Chrome, Chromium, Opera, Brave, Electron | après activation de l'accessibilité | `chrome://accessibility` → « Global accessibility mode » ; sinon l'application n'expose aucun champ (message explicite dans la sortie) |
+| Terminaux (VTE, GNOME Terminal) | non | un terminal n'expose pas de champ modifiable : le texte reste affiché pour copie |
+| Écriture réellement universelle | passerelle à choisir | `ydotool` (frappes clavier, paquet + règle udev) ou moteur IBus — modification système, décidée par vous |
 
 **Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent pas le texte. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
 
@@ -433,7 +443,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-130 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
+138 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -447,7 +457,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 130 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 138 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

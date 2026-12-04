@@ -224,6 +224,15 @@ SETTINGS: tuple[Setting, ...] = (
         help="Fenêtre flottante sans vol de focus ; visible même en « Ne pas déranger ».",
     ),
     Setting(
+        key="dictation.bubble_anchor",
+        label="Position de la bulle",
+        kind=CHOICE,
+        default="bas",
+        group="voice",
+        choices=("bas", "haut"),
+        help="« bas » place la bulle au centre, en bas de l'écran principal.",
+    ),
+    Setting(
         key="dictation.type_into_field",
         label="Écrire dans le champ actif (AT-SPI)",
         kind=BOOL,

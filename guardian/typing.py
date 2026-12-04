@@ -16,6 +16,9 @@ Garde-fous :
 
 from __future__ import annotations
 
+import time
+from typing import Iterator
+
 import os
 from dataclasses import dataclass
 
@@ -69,6 +72,40 @@ def _has_state(node: Atspi.Accessible, state: Atspi.StateType) -> bool:
         return bool(states and states.contains(state))
     except Exception:  # noqa: BLE001
         return False
+
+
+def _iter_nodes(
+    root: Atspi.Accessible, max_nodes: int = 40000, budget_seconds: float = 4.0
+) -> Iterator[Atspi.Accessible]:
+    """Parcours profondeur d'abord, avec budget de temps et de nœuds.
+
+    Les arbres riches (Firefox expose plus de 2 000 champs éditables) dépassaient
+    l'ancienne limite de 4 000 nœuds avant d'atteindre le champ focalisé : on
+    visite donc les nœuds un par un, sans tout matérialiser, en s'arrêtant au
+    premier trouvé côté appelant.
+    """
+    deadline = time.monotonic() + budget_seconds
+    stack: list[Atspi.Accessible] = [root]
+    visited = 0
+    while stack:
+        if visited >= max_nodes or time.monotonic() > deadline:
+            return
+        node = stack.pop()
+        visited += 1
+        yield node
+        try:
+            count = node.get_child_count()
+        except Exception:  # noqa: BLE001
+            continue
+        children: list[Atspi.Accessible] = []
+        for index in range(count - 1, -1, -1):  # ordre visuel : premier enfant d'abord
+            try:
+                child = node.get_child_at_index(index)
+            except Exception:  # noqa: BLE001
+                continue
+            if child is not None:
+                children.append(child)
+        stack.extend(children)
 
 
 def _walk(node: Atspi.Accessible, depth: int = 0, limit: int = 4000) -> list[Atspi.Accessible]:
@@ -146,8 +183,7 @@ def find_target() -> tuple[TypingTarget, Atspi.Accessible | None]:
 
     # Aucun repli : le texte ne doit aller que dans le champ qui a réellement le
     # focus, pour ne jamais écrire dans un champ choisi au hasard.
-    nodes = [frame, *_walk(frame)]
-    for node in nodes:
+    for node in _iter_nodes(frame):  # type: ignore[assignment]
         try:
             if node.get_editable_text_iface() is None:
                 continue
@@ -179,19 +215,33 @@ def insert_text(text: str) -> tuple[bool, str]:
         editable = node.get_editable_text_iface()
         if editable is None:
             return False, "champ non modifiable"
+        # On écrit au curseur, pas à la fin du document : dans un navigateur, la
+        # fin du document n'est pas le champ où l'utilisateur écrit.
         position = 0
         text_iface = node.get_text_iface()
         if text_iface is not None:
             try:
-                position = text_iface.get_character_count()
+                caret = text_iface.get_caret_offset()
             except Exception:  # noqa: BLE001
-                position = 0
+                caret = -1
+            if caret is not None and caret >= 0:
+                position = caret
+            else:
+                try:
+                    position = text_iface.get_character_count()
+                except Exception:  # noqa: BLE001
+                    position = 0
         ok = editable.insert_text(position, text, len(text))
     except Exception as exc:  # noqa: BLE001
         return False, f"écriture impossible : {exc}"
     if ok:
         return True, f"texte inséré dans {target.label}"
     return False, "le champ a refusé l'insertion"
+
+
+def chromium_without_accessibility(app_name: str) -> bool:
+    """Navigateur Chromium sans mode accessibilité : AT-SPI n'y voit aucun champ."""
+    return any(brand in app_name.lower() for brand in ("chrome", "chromium", "opera", "brave", "vivaldi"))
 
 
 def environment_ok() -> tuple[bool, str]:

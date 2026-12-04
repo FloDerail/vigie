@@ -99,6 +99,7 @@ FALLBACK: dict[str, Any] = {
         "notify": True,
         "punctuate": True,
         "bubble": True,
+        "bubble_anchor": "bas",
     },
     "voice": {
         "enabled": False,

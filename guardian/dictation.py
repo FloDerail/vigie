@@ -17,7 +17,7 @@ import subprocess
 import sys
 import time
 import wave
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable
 
@@ -46,6 +46,123 @@ with wave.open(sys.argv[2], "rb") as source:
     chunks.append(json.loads(recognizer.FinalResult()).get("text", ""))
 print(" ".join(part for part in chunks if part).strip())
 """
+
+
+#: Reconnaissance Vosk **en continu** : lit le PCM brut sur l'entrée standard et
+#: publie une ligne JSON par hypothèse partielle (affichage en direct).
+VOSK_STREAM_SCRIPT = """
+import json
+import sys
+
+from vosk import KaldiRecognizer, Model, SetLogLevel
+
+SetLogLevel(-1)
+model = Model(sys.argv[1])
+recognizer = KaldiRecognizer(model, 16000)
+while True:
+    data = sys.stdin.buffer.read(1600)
+    if not data:
+        break
+    if recognizer.AcceptWaveform(data):
+        text = json.loads(recognizer.Result()).get("text", "")
+        if text.strip():
+            print(json.dumps({"final": text}), flush=True)
+    else:
+        partial = json.loads(recognizer.PartialResult()).get("partial", "")
+        if partial.strip():
+            print(json.dumps({"partial": partial}), flush=True)
+print(json.dumps({"final": json.loads(recognizer.FinalResult()).get("text", "")}), flush=True)
+"""
+
+
+@dataclass
+class LiveTranscriber:
+    """Transcrit pendant l'enregistrement pour afficher le texte au fil de l'eau.
+
+    Les trames audio sont déposées dans une file : la capture n'est jamais
+    ralentie par la reconnaissance. Aucune donnée ne quitte la machine.
+    """
+
+    interpreter: str = ""
+    model: str = ""
+    on_update: Callable[[str, str], None] | None = None
+    process: subprocess.Popen | None = None
+    _queue: Any = None
+    _thread: Any = None
+    finals: list[str] = field(default_factory=list)
+    partial: str = ""
+    error: str = ""
+
+    def start(self) -> bool:
+        import queue
+        import threading
+
+        if not self.interpreter or not self.model:
+            return False
+        try:
+            self.process = subprocess.Popen(  # noqa: S603 - commande constante, sans shell
+                [self.interpreter, "-c", VOSK_STREAM_SCRIPT, str(self.model)],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+            )
+        except OSError as error:
+            self.error = f"flux impossible : {error}"
+            return False
+        self._queue = queue.Queue()
+        self._thread = threading.Thread(target=self._read, daemon=True)
+        self._thread.start()
+        threading.Thread(target=self._write, daemon=True).start()
+        return True
+
+    def feed(self, frame: bytes) -> None:
+        if self._queue is not None:
+            self._queue.put(frame)
+
+    def _write(self) -> None:
+        assert self.process is not None and self.process.stdin is not None and self._queue is not None
+        while True:
+            frame = self._queue.get()
+            if frame is None or frame == b"":
+                break
+            try:
+                self.process.stdin.write(frame)
+            except (BrokenPipeError, OSError):
+                break
+        try:
+            self.process.stdin.close()
+        except (BrokenPipeError, OSError):
+            pass
+
+    def _read(self) -> None:
+        import json
+
+        assert self.process is not None and self.process.stdout is not None
+        for line in self.process.stdout:
+            try:
+                message = json.loads(line)
+            except ValueError:
+                continue
+            if "partial" in message:
+                self.partial = str(message["partial"])
+            if "final" in message and str(message["final"]).strip():
+                self.finals.append(str(message["final"]).strip())
+                self.partial = ""
+            if self.on_update is not None:
+                self.on_update(self.partial, " ".join(self.finals))
+
+    def finish(self, timeout: float = 20.0) -> str:
+        """Ferme le flux et renvoie le texte final reconnu."""
+        if self._queue is not None:
+            self._queue.put(None)
+        if self.process is not None:
+            try:
+                self.process.wait(timeout=timeout)
+            except subprocess.TimeoutExpired:
+                self.process.terminate()
+        if self._thread is not None:
+            self._thread.join(timeout=3)
+        return " ".join(part for part in [*self.finals, self.partial] if part).strip()
 
 
 @dataclass(frozen=True)
@@ -258,6 +375,7 @@ def record_until_silence(
     threshold: float = 0.0,
     device: str = "",
     on_tick: Callable[[float, bool], None] | None = None,
+    on_frame: Callable[[bytes], None] | None = None,
     stream=None,
 ) -> tuple[Path | None, str, float]:
     """Enregistre tant qu'on parle et s'arrête au silence.
@@ -317,6 +435,8 @@ def record_until_silence(
             frame = bytes(buffer[:FRAME_BYTES])
             del buffer[:FRAME_BYTES]
             frames.append(frame)
+            if on_frame is not None:
+                on_frame(frame)
             level = _rms(frame)
 
             if len(ambient) < 5:
@@ -531,6 +651,17 @@ def dictate(
     watcher = threading.Thread(target=ticker, daemon=True)
     watcher.start()
 
+    live: LiveTranscriber | None = None
+    if engine.name == "vosk" and model and Path(model).expanduser().exists():
+        def on_live(partial: str, finals: str) -> None:
+            """Affiche la transcription au fil de l'eau dans la bulle."""
+            shown = " ".join(part for part in (finals, partial) if part).strip()
+            if shown:
+                bubble.update(f"« {shown[-140:]} »", timeout_ms=15000)
+
+        candidate = LiveTranscriber(interpreter=interpreter, model=str(Path(model).expanduser()), on_update=on_live)
+        live = candidate if candidate.start() else None
+
     note_invocation(f"dictée démarrée (moteur {engine.name}, plafond {limit:g} s)")
     started = time.monotonic()
     audio, detail, audio_seconds = record_until_silence(
@@ -539,6 +670,7 @@ def dictate(
         max_seconds=limit,
         threshold=threshold,
         on_tick=tick,
+        on_frame=live.feed if live is not None else None,
     )
     progress["done"] = True
     note_invocation(f"capture terminée : {detail} ({audio_seconds:.1f} s)")
@@ -551,12 +683,20 @@ def dictate(
             audio.unlink(missing_ok=True)
         return DictationResult(False, engine=engine.name, detail=detail, audio_seconds=audio_seconds)
 
-    bubble.update("Transcription en cours…", timeout_ms=15000)
-    try:
-        text, error = transcribe(audio, engine, model, python=interpreter)
-    finally:
+    text, error = "", ""
+    if live is not None:
+        # Le texte est déjà reconnu : on récupère la fin du flux, sans relire le fichier.
+        note_invocation("finalisation du flux de reconnaissance")
+        text = live.finish()
         if not keep_audio:
             audio.unlink(missing_ok=True)
+    else:
+        bubble.update("Transcription en cours…", timeout_ms=15000)
+        try:
+            text, error = transcribe(audio, engine, model, python=interpreter)
+        finally:
+            if not keep_audio:
+                audio.unlink(missing_ok=True)
     duration = time.monotonic() - started
     if error:
         bubble.update("La transcription a échoué", timeout_ms=6000)

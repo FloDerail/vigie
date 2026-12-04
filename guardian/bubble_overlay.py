@@ -23,8 +23,9 @@ gi.require_version("Gtk", "3.0")
 gi.require_version("Gdk", "3.0")
 from gi.repository import Gdk, GLib, Gtk  # noqa: E402
 
-#: Distance sous le bord supérieur de l'écran (barre du haut GNOME comprise).
+#: Marge par rapport au bord choisi (barre du haut GNOME comprise en mode haut).
 TOP_MARGIN = 56
+BOTTOM_MARGIN = 72
 #: Largeur maximale avant retour à la ligne.
 MAX_WIDTH = 460
 #: Durée d'affichage par défaut.
@@ -45,8 +46,10 @@ CSS = b"""
 class BubbleWindow(Gtk.Window):
     """Fenêtre POPUP non décorée, positionnée en haut de l'écran actif."""
 
-    def __init__(self) -> None:
+    def __init__(self, anchor: str = "bottom", screen: str = "primary") -> None:
         super().__init__(type=Gtk.WindowType.POPUP)
+        self.anchor = anchor
+        self.screen = screen
         self.set_decorated(False)
         self.set_resizable(False)
         self.set_accept_focus(False)
@@ -97,22 +100,32 @@ class BubbleWindow(Gtk.Window):
         self.show_all()
 
     # --- positionnement ---------------------------------------------------
-    def _on_size_allocate(self, _window, allocation) -> None:
-        """Recentrage à chaque changement de taille (le texte évolue en direct)."""
+    def _monitor(self):
+        """Écran cible : le principal par défaut, sinon celui de la souris."""
         display = Gdk.Display.get_default()
-        monitor = None
-        if display is not None:
+        if display is None:
+            return None
+        if self.screen == "pointer":
             pointer = display.get_default_seat().get_pointer()
             _screen, x, y = pointer.get_position()
-            monitor = display.get_monitor_at_point(x, y)
+            return display.get_monitor_at_point(x, y)
+        primary = display.get_primary_monitor()
+        return primary if primary is not None else display.get_monitor(0)
+
+    def _on_size_allocate(self, _window, allocation) -> None:
+        """Recentrage à chaque changement de taille (le texte évolue en direct)."""
+        monitor = self._monitor()
         if monitor is not None:
-            geometry = monitor.get_workarea()
-            origin_x, origin_y, width = geometry.x, geometry.y, geometry.width
+            area = monitor.get_workarea()
+            origin_x, origin_y, width, height = area.x, area.y, area.width, area.height
         else:
-            origin_x, origin_y, width = 0, 0, 1920
+            origin_x, origin_y, width, height = 0, 0, 1920, 1080
         target_x = origin_x + max(0, (width - allocation.width) // 2)
-        target_y = origin_y + TOP_MARGIN
-        if (self._position != (target_x, target_y)):
+        if self.anchor == "top":
+            target_y = origin_y + TOP_MARGIN
+        else:  # bas de l'écran, au-dessus de la zone des notifications
+            target_y = origin_y + max(0, height - allocation.height - BOTTOM_MARGIN)
+        if self._position != (target_x, target_y):
             self._position = (target_x, target_y)
             self.move(target_x, target_y)
 
@@ -155,8 +168,16 @@ def _on_stdin(_channel, _condition, window: BubbleWindow) -> bool:
     return True
 
 
-def main() -> int:
-    window = BubbleWindow()
+def main(argv: list[str] | None = None) -> int:
+    arguments = list(argv if argv is not None else sys.argv[1:])
+    anchor = "bottom"
+    screen = "primary"
+    for index, argument in enumerate(arguments):
+        if argument == "--anchor" and index + 1 < len(arguments):
+            anchor = "top" if arguments[index + 1].lower() == "top" else "bottom"
+        if argument == "--screen" and index + 1 < len(arguments):
+            screen = "pointer" if arguments[index + 1].lower() == "pointer" else "primary"
+    window = BubbleWindow(anchor=anchor, screen=screen)
     channel = GLib.IOChannel.unix_new(sys.stdin.fileno())
     GLib.io_add_watch(
         channel,

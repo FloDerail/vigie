@@ -145,6 +145,8 @@ notify = true
 punctuate = true
 # Bulle d'état : fenêtre flottante XWayland (visible même en « Ne pas déranger »).
 bubble = true
+# Position de la bulle : "bas" (centre-bas de l'écran principal) ou "haut".
+bubble_anchor = "bas"
 
 [voice]
 # Annonces vocales des alertes (speech-dispatcher, déjà présent sur Zorin OS).

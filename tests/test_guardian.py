@@ -850,6 +850,50 @@ class SilenceRecordingTests(unittest.TestCase):
             audio.unlink()
 
 
+class TypingReachTests(unittest.TestCase):
+    """Recherche du champ focalisé : arbres profonds (navigateurs) et position de la bulle."""
+
+    def _chain(self, length: int):
+        """Faux arbre linéaire de `length` nœuds, sans interface éditable."""
+        nodes = [mock.Mock(name=f"n{index}") for index in range(length)]
+        for index, node in enumerate(nodes):
+            node.get_editable_text_iface.return_value = None
+            node.get_child_count.return_value = 1 if index + 1 < length else 0
+            node.get_child_at_index.side_effect = lambda position, i=index: nodes[i + 1] if position == 0 else None
+        return nodes
+
+    def test_iter_nodes_reaches_nodes_beyond_the_old_limit(self) -> None:
+        from guardian.typing import _iter_nodes
+
+        nodes = self._chain(6000)
+        visited = list(_iter_nodes(nodes[0], max_nodes=8000, budget_seconds=10))
+        self.assertGreater(len(visited), 5000, "le parcours doit dépasser l'ancienne limite de 4 000 nœuds")
+
+    def test_iter_nodes_stops_on_node_budget(self) -> None:
+        from guardian.typing import _iter_nodes
+
+        nodes = self._chain(500)
+        visited = list(_iter_nodes(nodes[0], max_nodes=50, budget_seconds=10))
+        self.assertLessEqual(len(visited), 50)
+
+    def test_overlay_receives_the_configured_anchor(self) -> None:
+        from guardian.config import FALLBACK, Config
+        from guardian.hud import Hud
+
+        process = mock.Mock()
+        process.poll.return_value = None
+        process.stdin = mock.Mock()
+        for anchor, expected in (("bas", "bottom"), ("haut", "top")):
+            config = Config(data=_deep_merge(FALLBACK, {"dictation": {"bubble_anchor": anchor}}))
+            with mock.patch("guardian.hud.overlay_supported", return_value=True), mock.patch(
+                "guardian.hud.subprocess.Popen", return_value=process
+            ) as popen:
+                Hud(overlay=True, config=config).show("t", "c")
+            command = popen.call_args[0][0]
+            self.assertIn("--anchor", command)
+            self.assertEqual(command[command.index("--anchor") + 1], expected)
+
+
 class ShortcutBindingTests(unittest.TestCase):
     """Raccourci de dictée : combinaison validée, conflits détectés, capture vérifiée."""
 

@@ -599,12 +599,22 @@ def cmd_dictate(args: argparse.Namespace) -> int:
 
     write_into_field = args.type or bool(config.get("dictation.type_into_field", True))
     if write_into_field:
-        from .typing import insert_text
+        from .typing import chromium_without_accessibility, find_target, insert_text
 
         ok, detail = insert_text(result.text)
         print(f"Écriture dans le champ actif : {detail}")
         if not ok:
-            print("Le texte reste affiché ici ; vous pouvez le copier manuellement.")
+            target, _node = find_target()
+            if chromium_without_accessibility(target.app):
+                print(
+                    f"{target.app} n'expose aucun champ tant que son mode accessibilité est "
+                    "désactivé : chrome://accessibility → « Global accessibility mode »."
+                )
+            elif target.app and "terminal" in f"{target.app} {target.window}".lower():
+                print(
+                    "Un terminal n'expose pas de champ modifiable : le texte reste affiché ici, "
+                    "copiez-le depuis cette sortie (Ctrl+Maj+C)."
+                )
 
     if args.notify or bool(config.get("dictation.notify", True)):
         body = result.text[:180] if not write_into_field else "Texte inséré dans le champ actif."
