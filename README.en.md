@@ -1,0 +1,69 @@
+# Vigie — watch over your Linux machine
+
+**Vigie** (French for *the lookout*) monitors memory, swap, CPU, Intel GPU and your
+applications, warns you **before** the machine freezes, and records a **black box**
+on disk so a hard freeze can finally be explained after a reboot.
+
+- Local only: no account, no API key, no telemetry.
+- User-level: a `systemd --user` unit, no root daemon, no kernel or driver change.
+- Honest about limits: it never kills an app for using RAM, never runs
+  `drop_caches`, never restarts GNOME, Wayland or your GPU driver.
+
+## What it does
+
+| Feature | Detail |
+|---|---|
+| Monitoring | RAM, swap, PSI pressure, CPU, Intel Arc/Xe GPU, displays, disk, temperatures |
+| Freeze warning | several weak signals (saturated swap + memory pressure + slow IO) raise one clear alert before the freeze |
+| **Black box** | a 300-byte JSON line every 5 s on disk: after a hard freeze, `vigie blackbox --report` shows when the machine stopped answering and what it was doing |
+| Dashboard | GTK 4 / libadwaita, three screens, French UI, the 10-second "why is it slow?" answer |
+| Dictation | local speech-to-text (Vosk), types into any window (AT-SPI, then `ydotool`) and reads the sentence aloud |
+| History | SQLite, searchable timeline, HTML/JSON diagnostic report |
+| Safety | dry-run mode, every action logged, Drift and unsaved work never touched |
+
+## Install
+
+```bash
+# 1. From the package (recommended)
+sudo dpkg -i vigie_1.0.0_all.deb
+systemctl --user daemon-reload
+systemctl --user enable --now vigie.service
+vigie doctor
+
+# 2. From the sources, no root at all
+git clone <your-repo> vigie && cd vigie
+./install.sh --dry-run     # show every change first
+./install.sh
+```
+
+`install.sh` only writes inside your home: `~/.config/vigie`,
+`~/.local/share/vigie`, `~/.local/state/vigie`, `~/.local/bin/vigie`.
+
+## First commands
+
+```bash
+vigie                     # one-shot status
+vigie dashboard           # graphical dashboard
+vigie blackbox            # is the black box recording?
+vigie blackbox --report   # what happened before the last freeze
+vigie doctor              # sensors, GPU, dictation, permissions
+vigie dictate             # speech to text (shortcut: Super + T)
+vigie swap --advice       # why is swap full, what helps for real
+```
+
+## Requirements
+
+Python 3.10+, `python3-psutil`, GTK 4 + libadwaita. Optional: `ydotool` (typing in
+terminals and Chromium), `speech-dispatcher` (voice), `lm-sensors`,
+`zram-tools`, Vosk + French model for dictation.
+
+Tested on Zorin OS 18.2 / GNOME 46 / Wayland / Intel Core Ultra 5 (Lunar Lake).
+
+## Privacy
+
+The black box stores process names and system numbers only: never document
+contents, URLs, window titles or passwords. AI analysis is opt-in and uses your
+own authenticated CLI (`vibe`, `claude`, `gemini`, `ollama`); nothing is sent
+otherwise.
+
+License: GPL-3.0. Issues and pull requests welcome.

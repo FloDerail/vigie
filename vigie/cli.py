@@ -395,6 +395,84 @@ def cmd_free(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_blackbox(args: argparse.Namespace) -> int:
+    """Boîte noire anti-gel : état, contenu et rapport du dernier gel."""
+    import json as _json
+
+    from . import blackbox
+    from .config import load_config
+
+    config = load_config()
+    if args.enable or args.disable:
+        from .settings import apply, parse_assignments
+
+        values, parse_errors = parse_assignments(
+            [f"blackbox.enabled={'true' if args.enable else 'false'}"]
+        )
+        if parse_errors:
+            print(" ; ".join(parse_errors))
+            return 1
+        modified, errors, _path = apply(values, config)
+        if errors:
+            print(" ; ".join(errors))
+            return 1
+        print(
+            "Boîte noire activée." if args.enable else "Boîte noire désactivée (plus d'instantanés écrits)."
+        )
+        print("Redémarrage du service nécessaire : vigie settings --restart" if modified else "")
+        return 0
+
+    if args.report:
+        rapport = blackbox.freeze_report(float(config.get("blackbox.gap_seconds", 90) or 90))
+        if rapport is None:
+            print("Aucun gel retrouvé dans la boîte noire : le journal est continu.")
+            return 0
+        if args.json:
+            print(_json.dumps(rapport, ensure_ascii=False, indent=2))
+            return 0
+        gel = rapport["gel"]
+        print("Gel le plus récent retrouvé dans la boîte noire")
+        print(f"  Dernier instantané : {gel['dernier_instant']}")
+        print(f"  Reprise            : {gel['reprise']}")
+        print(f"  Silence            : {gel['durée_sans_journal_s'] // 60} min {gel['durée_sans_journal_s'] % 60} s")
+        etat = gel["état_au_moment_du_gel"]
+        print(
+            f"  État à cet instant : mémoire {etat.get('mem_pct')} %, "
+            f"{etat.get('avail_mb')} Mio disponibles, swap {etat.get('swap_pct')} %, "
+            f"pression mémoire {etat.get('psi_mem')}, IO {etat.get('psi_io')}, "
+            f"charge {etat.get('load')}"
+        )
+        avant = rapport["minutes_avant"]
+        print()
+        print("Les 30 minutes qui précèdent")
+        for cle in ("instantanés", "début", "fin", "mémoire_max_%", "mémoire_disponible_min_Mio",
+                    "swap_max_%", "pression_mémoire_max", "pression_io_max"):
+            if cle in avant:
+                print(f"  {cle:28} {avant[cle]}")
+        if avant.get("applications"):
+            print(f"  {'applications':28} {', '.join(avant['applications'])}")
+        return 0
+
+    if args.tail:
+        for item in blackbox.read_records(limit=args.tail):
+            print(_json.dumps(item, ensure_ascii=False))
+        return 0
+
+    etat = blackbox.status(config)
+    if args.json:
+        print(_json.dumps(etat, ensure_ascii=False, indent=2))
+        return 0
+    print("Boîte noire anti-gel")
+    print(f"  Activée        : {'oui' if etat['activé'] else 'non'}")
+    print(f"  Intervalle     : {etat['intervalle_s']:g} s ({etat['taille_max_Mio']:g} Mio max, 2 fichiers)")
+    print(f"  Fichier        : {etat['fichier']} ({etat['taille_Kio']} Kio)")
+    print(f"  Instantanés    : {etat['instantanés']} (dernier : {etat['dernier']})")
+    print(f"  Gel détecté    : {'oui' if etat['gel_détecté'] else 'aucun'}")
+    if etat["gel_détecté"]:
+        print("  Rapport        : vigie blackbox --report")
+    return 0
+
+
 def cmd_swap(args: argparse.Namespace) -> int:
     """Diagnostic du swap : qui l'occupe, faut-il le vider, que faire durablement."""
     from .swap import advice, consumers, drain, plan_drain, read_status
@@ -873,6 +951,15 @@ def build_parser() -> argparse.ArgumentParser:
     swap.add_argument("--yes", action="store_true", help="exécuter réellement le vidage (root requis)")
     swap.add_argument("--advice", action="store_true", help="afficher seulement les conseils durables")
     swap.add_argument("--quiet", action="store_true", help="masquer les conseils")
+    blackbox = subparsers.add_parser(
+        "blackbox", help="boîte noire anti-gel : ce que faisait la machine avant de se figer"
+    )
+    blackbox.add_argument("--report", action="store_true", help="rapport du dernier gel retrouvé")
+    blackbox.add_argument("--tail", type=int, default=0, metavar="N", help="afficher les N derniers instantanés")
+    blackbox.add_argument("--json", action="store_true", help="sortie JSON")
+    blackbox.add_argument("--enable", action="store_true", help="activer l'enregistrement")
+    blackbox.add_argument("--disable", action="store_true", help="désactiver l'enregistrement")
+
     free = subparsers.add_parser("free", help="libérer ce qui peut l'être et lire la mémoire réelle")
     free.add_argument("--dry-run", action="store_true")
 
@@ -970,6 +1057,7 @@ COMMANDS = {
     "updates": cmd_updates,
     "free": cmd_free,
     "swap": cmd_swap,
+    "blackbox": cmd_blackbox,
     "dictate": cmd_dictate,
     "inject": cmd_inject,
     "shortcut": cmd_shortcut,

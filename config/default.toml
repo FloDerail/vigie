@@ -111,7 +111,28 @@ hours = 6
 timeout_seconds = 180
 # Taille maximale de la réponse conservée.
 max_output_chars = 8000
-# Prononcer le résumé de l'analyse à voix haute (dépend de [voice]).
+# Prononcer le résumé de l'analyse à voix haute (dépend de [thresholds.freeze]
+# Alertes « risque de gel » : plusieurs signaux faibles valent un signal fort.
+swap_percent = 70
+memory_pressure_some = 25
+memory_full_avg10 = 5
+io_pressure_some = 40
+available_percent = 8
+# Nombre de signaux simultanés pour une alerte critique.
+min_signals = 3
+
+[blackbox]
+# Boîte noire anti-gel : une ligne JSON toutes les quelques secondes, écrite sur
+# disque. Après un gel complet (souris et clavier figés), c'est la seule trace
+# survivante : elle dit quand la machine a cessé de répondre et dans quel état.
+# Aucune donnée personnelle : noms de processus, chiffres système uniquement.
+enabled = true
+interval_seconds = 5
+max_megabytes = 8
+# Écart de journalisation au-delà duquel on considère qu'il y a eu un gel.
+gap_seconds = 90
+
+[voice]).
 speak = false
 # Modèle local pour Ollama si utilisé.
 local_model = "llama3.2"

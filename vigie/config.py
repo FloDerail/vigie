@@ -41,6 +41,14 @@ FALLBACK: dict[str, Any] = {
             "io_critical_kbs": 16384,
         },
         "cpu": {"warn_percent": 85, "critical_percent": 95, "sustained_seconds": 120, "throttle_temp_c": 90},
+        "freeze": {
+            "swap_percent": 70,
+            "memory_pressure_some": 25,
+            "memory_full_avg10": 5,
+            "io_pressure_some": 40,
+            "available_percent": 8,
+            "min_signals": 3,
+        },
         "gpu": {"error_warn": 1, "error_critical": 5},
         "disk": {
             "free_warn_percent": 12,
@@ -103,6 +111,12 @@ FALLBACK: dict[str, Any] = {
         "keyboard_injection": True,
         "bubble": True,
         "bubble_anchor": "bas",
+    },
+    "blackbox": {
+        "enabled": True,
+        "interval_seconds": 5,
+        "max_megabytes": 8,
+        "gap_seconds": 90,
     },
     "voice": {
         "enabled": False,

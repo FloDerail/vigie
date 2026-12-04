@@ -205,6 +205,26 @@ vigie inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre cible
 | Limites | AltGr (`€ @ # { } | ~`) écrit en toutes lettres (« euros », « arobase ») ; majuscules accentuées (`É À Ç`) rendues par la lettre nue — les deux sont annoncés dans le résultat |
 | Réglage | `dictation.keyboard_injection = false` désactive l'injection automatique pendant la dictée |
 
+### `blackbox`
+Boîte noire anti-gel : l'état du poste écrit en continu sur disque, pour
+expliquer un blocage complet après redémarrage.
+
+```bash
+vigie blackbox               # état : activé, intervalle, taille, dernier instantané
+vigie blackbox --tail 20     # 20 derniers instantanés (JSON, une ligne chacun)
+vigie blackbox --report      # dernier gel : heure, durée du silence, état, 30 min d'avant
+vigie blackbox --report --json
+vigie blackbox --disable     # couper (vigie settings --restart pour appliquer)
+```
+
+| Point | Comportement |
+|---|---|
+| Contenu | mémoire, swap, pression PSI (mémoire/IO/CPU), charge, 3 plus gros processus (nom + Mio) |
+| Confidentialité | jamais de contenu de document, d'URL, de titre de fenêtre ni de mot de passe |
+| Volume | 5 s → ~300 octets par ligne ; deux fichiers de 8 Mio au maximum |
+| Détection | un trou de plus de `blackbox.gap_seconds` (90 s) est un gel probable ; le service l'annonce une fois au redémarrage |
+| Réglages | `blackbox.enabled`, `blackbox.interval_seconds`, `blackbox.max_megabytes`, `blackbox.gap_seconds` |
+
 ### `swap`
 Diagnostic du swap : occupation, appareils, swappiness, **applications dont les pages y sont**, et vidage conditionnel (simulation par défaut).
 
@@ -430,6 +450,6 @@ cd ~/vigie
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-165 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
+175 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) , livraison (AT-SPI, repli clavier, parole indépendante), boîte noire (instantanés, rotation, trous, rapport, aucune donnée personnelle) et alerte « risque de gel ».
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.

@@ -19,6 +19,7 @@ from .config import Config, load_config
 from .database import Database, Event, Sample
 from .diagnostics import audit_shutdowns, build_timeline, record_crash_events
 from .diagnostics.journal import JournalScanner
+from . import blackbox
 from .monitoring.engine import MonitorEngine, Snapshot
 from .notifications import Notifier, build_speaker
 from .recovery import RecoveryManager
@@ -160,6 +161,46 @@ class Daemon:
             except Exception:  # noqa: BLE001
                 self.logger.exception("Audit des démarrages impossible")
 
+        try:
+            freeze = blackbox.detect_after_reboot(self.config)
+        except Exception:  # noqa: BLE001
+            freeze = None
+            self.logger.exception("Lecture de la boîte noire impossible")
+        if freeze is not None:
+            moment = time.strftime("%H:%M", time.localtime(float(freeze["start"])))
+            self.logger.warning(
+                "Boîte noire : dernier instantané à %s, puis %.0f s sans journal (gel probable)",
+                moment,
+                float(freeze["seconds"]),
+            )
+            try:
+                self.database.add_event(
+                    Event(
+                        ts=time.time(),
+                        kind="freeze",
+                        severity="critical",
+                        category="diagnostic",
+                        message=(
+                            f"Gel probable à {moment} : plus aucun instantané pendant "
+                            f"{float(freeze['seconds']) / 60:.0f} min, puis reprise."
+                        ),
+                        resource="system",
+                        values={"gap_seconds": round(float(freeze["seconds"]))},
+                        action="none",
+                        action_result="diagnostic seul",
+                        fingerprint="blackbox-freeze",
+                    )
+                )
+            except Exception:  # noqa: BLE001
+                self.logger.debug("Événement de gel non enregistré", exc_info=True)
+            self.notifier.notify(
+                "Gel retrouvé dans la boîte noire",
+                f"Le dernier instantané date de {moment}. Rapport disponible : "
+                "vigie blackbox --report",
+                severity="warning",
+                key="blackbox-freeze",
+            )
+
         self._restore_cooldowns()
         self.logger.info(
             "Surveillance active : %d applications suivies, %d seuils chargés",
@@ -194,6 +235,13 @@ class Daemon:
         trends = self.engine.trends.all_trends()
         alerts = self.rules.evaluate(snapshot, trends)
         self._active_alerts = self.live_rules.evaluate(snapshot, trends)
+
+        # Boîte noire : une ligne toutes les quelques secondes, écrite sur disque
+        # pour pouvoir raconter un gel dur après le redémarrage.
+        try:
+            blackbox.record(snapshot, self.config)
+        except Exception:  # noqa: BLE001 - jamais bloquant pour la surveillance
+            self.logger.debug("Instantané de la boîte noire impossible", exc_info=True)
 
         self._persist_alerts(alerts, snapshot)
         self._handle_journal(snapshot)

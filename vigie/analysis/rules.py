@@ -81,7 +81,68 @@ class RuleEngine:
         alerts.extend(self._displays(snapshot))
         alerts.extend(self._apps(snapshot, trends or {}))
         alerts.extend(self._blocked(snapshot))
+        alerts.extend(self._freeze_risk(snapshot))
         return self._filter(alerts)
+
+    # --- risque de gel complet --------------------------------------------
+    def _freeze_risk(self, snapshot: Snapshot) -> list[Alert]:
+        """Prévenir *avant* le gel : plusieurs signaux faibles valent un signal fort.
+
+        Un gel complet (souris et clavier figés) arrive rarement sur un seul
+        indicateur : c'est la combinaison d'un swap saturé, d'une pression
+        mémoire ou d'entrées-sorties élevée et d'une mémoire disponible quasi
+        nulle. On compte les signaux plutôt que d'attendre le dernier.
+        """
+        memory = snapshot.memory
+        swap_threshold = self.config.threshold("freeze", "swap_percent", 70)
+        memory_pressure = self.config.threshold("freeze", "memory_pressure_some", 25)
+        memory_full = self.config.threshold("freeze", "memory_full_avg10", 5)
+        io_pressure = self.config.threshold("freeze", "io_pressure_some", 40)
+        available_floor = self.config.threshold("freeze", "available_percent", 8)
+        min_signals = int(self.config.threshold("freeze", "min_signals", 3))
+
+        signals: list[str] = []
+        if memory.swap_percent >= swap_threshold:
+            signals.append(f"swap à {memory.swap_percent:.0f} %")
+        if memory.pressure_some_avg10 >= memory_pressure or memory.pressure_full_avg10 >= memory_full:
+            signals.append(f"pression mémoire {memory.pressure_some_avg10:.0f}")
+        io_some = getattr(snapshot.disk, "io_pressure_some", 0.0)
+        if io_some >= io_pressure:
+            signals.append(f"pression disque {io_some:.0f}")
+        if memory.available_percent <= available_floor:
+            signals.append(f"{memory.available_mb:.0f} Mio disponibles")
+
+        if len(signals) < 2:
+            return []
+        severity = "critical" if len(signals) >= min_signals else "warning"
+        biggest = sorted(snapshot.groups, key=lambda item: item.rss_mb, reverse=True)[:2]
+        culprit = ""
+        if biggest:
+            culprit = " Principaux consommateurs : " + ", ".join(
+                f"{group.app} ({group.rss_mb:.0f} Mio)" for group in biggest if group.app
+            ) + "."
+        return [
+            Alert(
+                category="freeze",
+                severity=severity,
+                message=(
+                    f"Risque de gel du poste : {', '.join(signals)}.{culprit}"
+                ),
+                resource="system",
+                process=biggest[0].app if biggest else "",
+                values={
+                    "swap_percent": memory.swap_percent,
+                    "pressure_memory": memory.pressure_some_avg10,
+                    "pressure_io": io_some,
+                    "available_mb": memory.available_mb,
+                    "signaux": len(signals),
+                },
+                recommendation=(
+                    "Enregistrez votre travail (Drift) et fermez des onglets ou applications. "
+                    "La boîte noire conserve l'état exact si le poste se fige."
+                ),
+            )
+        ]
 
     # --- mémoire ----------------------------------------------------------
     def _memory(self, snapshot: Snapshot) -> list[Alert]:

@@ -19,3 +19,5 @@ dist/
 reports/
 state.json
 *.local.toml
+build/
+dist/

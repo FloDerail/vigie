@@ -2163,3 +2163,147 @@ class SnapshotSerialisationTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)
+
+
+class BlackboxTests(unittest.TestCase):
+    """Boîte noire anti-gel : instantanés, rotation, trous et rapport."""
+
+    def setUp(self) -> None:
+        state = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, state, ignore_errors=True)
+        self.state = state
+        patcher = mock.patch("vigie.paths.state_dir", return_value=state)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_snapshot_has_only_system_data(self) -> None:
+        from vigie import blackbox
+
+        record = blackbox.snapshot()
+        for key in ("t", "mem_pct", "avail_mb", "swap_pct", "psi_mem", "load", "top"):
+            self.assertIn(key, record)
+        # Aucun contenu personnel : ni URL, ni titre de fenêtre, ni chemin.
+        dumped = json.dumps(record, ensure_ascii=False)
+        for forbidden in ("http", "/home/", "Document", "password"):
+            self.assertNotIn(forbidden, dumped)
+
+    def test_record_respects_interval(self) -> None:
+        from vigie import blackbox
+
+        self.assertTrue(blackbox.record(interval_seconds=1))
+        self.assertFalse(blackbox.record(interval_seconds=60))
+        self.assertEqual(len(blackbox.read_records()), 1)
+
+    def test_disabled_writes_nothing(self) -> None:
+        from vigie import blackbox
+
+        config = {"blackbox.enabled": False}
+        self.assertFalse(blackbox.record(config=config))
+        self.assertEqual(blackbox.read_records(), [])
+
+    def test_rotation_keeps_two_files(self) -> None:
+        from vigie import blackbox
+
+        path = blackbox.blackbox_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text("x" * 2048 + "\n", encoding="utf-8")
+        self.assertTrue(blackbox.rotate(max_megabytes=0.001))
+        self.assertTrue((self.state / "blackbox.1.jsonl").exists())
+        self.assertFalse(path.exists())
+
+    def test_gap_detection_and_report(self) -> None:
+        from vigie import blackbox
+
+        base = 1_700_000_000.0
+        records = [
+            {"t": base, "mem_pct": 91.0, "avail_mb": 300, "swap_pct": 88.0, "psi_mem": 42.0,
+             "psi_io": 30.0, "load": [12.0, 8.0, 4.0], "top": [["opera", 5200.0]]},
+            {"t": base + 5, "mem_pct": 93.0, "avail_mb": 120, "swap_pct": 96.0, "psi_mem": 61.0,
+             "psi_io": 44.0, "load": [18.0, 12.0, 7.0], "top": [["opera", 6100.0], ["drift", 1800.0]]},
+            {"t": base + 600, "mem_pct": 40.0, "avail_mb": 6000, "swap_pct": 30.0, "psi_mem": 0.0,
+             "psi_io": 0.0, "load": [1.0, 1.0, 1.0], "top": []},
+        ]
+        gaps = blackbox.find_gaps(records, gap_seconds=90)
+        self.assertEqual(len(gaps), 1)
+        self.assertAlmostEqual(gaps[0]["seconds"], 595.0)
+
+        with mock.patch("vigie.blackbox.read_records", return_value=records):
+            rapport = blackbox.freeze_report(gap_seconds=90)
+        self.assertIsNotNone(rapport)
+        self.assertEqual(rapport["gel"]["état_au_moment_du_gel"]["swap_pct"], 96.0)
+        self.assertEqual(rapport["minutes_avant"]["swap_max_%"], 96.0)
+        self.assertIn("opera", " ".join(rapport["minutes_avant"]["applications"]))
+
+    def test_no_freeze_when_journal_is_continuous(self) -> None:
+        from vigie import blackbox
+
+        records = [{"t": 1000.0 + index * 5} for index in range(10)]
+        self.assertIsNone(blackbox.find_gaps(records, gap_seconds=90) or None)
+
+    def test_status_reports_file(self) -> None:
+        from vigie import blackbox
+
+        blackbox.record(interval_seconds=1)
+        etat = blackbox.status()
+        self.assertEqual(etat["activé"], True)
+        self.assertEqual(etat["instantanés"], 1)
+        self.assertIn("blackbox.jsonl", etat["fichier"])
+
+
+class FreezeRiskTests(unittest.TestCase):
+    """Alerte « risque de gel » : plusieurs signaux faibles valent un signal fort."""
+
+    def _snapshot(self, io_pressure: float = 52.0, **overrides):
+        from vigie.monitoring.engine import Snapshot
+        from vigie.monitoring.memory import MemorySnapshot
+
+        memory = MemorySnapshot(
+            total_mb=16000, used_mb=15400, available_mb=600, percent=96.0, free_mb=200,
+            cached_mb=800, buffers_mb=100, shared_mb=300, reclaimable_mb=500,
+            swap_total_mb=9500, swap_used_mb=8600, swap_percent=90.0,
+            pressure_some_avg10=38.0, pressure_full_avg10=9.0, pressure_available=True,
+        )
+        for key, value in overrides.items():
+            setattr(memory, key, value)
+        return Snapshot(
+            ts=1.0, memory=memory, cpu=mock.Mock(), gpu=mock.Mock(), displays=mock.Mock(),
+            disk=mock.Mock(io_pressure_some=io_pressure, io_pressure_full=io_pressure / 4),
+            processes=[], groups=[mock.Mock(app="opera", rss_mb=5200.0)],
+            health_score=40, health_label="dégradé",
+        )
+
+    def _alerts(self, snapshot):
+        from vigie.analysis.rules import RuleEngine
+        from vigie.config import load_config
+
+        # La règle est testée seule : les autres règles demandent un relevé complet.
+        return RuleEngine(load_config())._freeze_risk(snapshot)
+
+    def test_freezes_are_flagged_before_the_freeze(self) -> None:
+        alerts = self._alerts(self._snapshot())
+        self.assertTrue(alerts, "le risque de gel doit être signalé")
+        alert = alerts[0]
+        self.assertEqual(alert.severity, "critical")
+        self.assertIn("swap", alert.message)
+        self.assertIn("opera", alert.message)
+        self.assertIn("Drift", alert.recommendation)
+
+    def test_single_signal_is_not_a_freeze(self) -> None:
+        # Swap haut, mais mémoire, disque et disponibilité corrects : pas d'alerte.
+        alerts = self._alerts(
+            self._snapshot(
+                io_pressure=0.0,
+                pressure_some_avg10=0.0,
+                pressure_full_avg10=0.0,
+                available_mb=5000,
+            )
+        )
+        self.assertEqual(alerts, [])
+
+    def test_two_signals_are_a_warning(self) -> None:
+        """Swap saturé + disque lent, mais de la mémoire libre : avertissement."""
+        alerts = self._alerts(
+            self._snapshot(pressure_some_avg10=0.0, pressure_full_avg10=0.0, available_mb=5000)
+        )
+        self.assertTrue(alerts)
+        self.assertEqual(alerts[0].severity, "warning")

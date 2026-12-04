@@ -33,6 +33,8 @@ vigie dashboard
 | Applications | Mémoire proportionnelle (PSS) par application, CPU, processus bloqués (état D), fuites mémoire par régression |
 | Actions manuelles | Arrêt d'un processus (SIGTERM/SIGKILL) sur confirmation, avec garde-fous |
 | Mises à jour | Détection apt / flatpak / snap, **lecture seule** |
+| Boîte noire | Une ligne JSON toutes les 5 s sur disque (mémoire, swap, PSI, charge, 3 plus gros processus) : après un gel complet, `vigie blackbox --report` dit **quand** la machine a cessé de répondre et **dans quel état** |
+| Alerte avant le gel | Plusieurs signaux faibles (swap saturé + pression mémoire + disque lent + mémoire quasi nulle) déclenchent **une** alerte claire, avec les coupables nommés |
 | Dictée | Parole → texte locale (Vosk) : **écrit** dans l'éditeur actif et **prononce** la phrase — raccourci **Super + T** |
 | Voix | Annonces vocales d'alertes (speech-dispatcher) |
 | IA | Analyse du diagnostic par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini, Ollama) |
@@ -117,7 +119,7 @@ vigie/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/vigie.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 165 tests unitaires
+├── tests/                          # 175 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -141,6 +143,18 @@ git clone <votre-dépôt> vigie && cd vigie
 ./install.sh --with-zram     # propose et installe zram (swap compressé en RAM)
 ./install.sh --no-zram       # ne propose pas zram
 ```
+
+### Paquet installable (Debian, Ubuntu, Zorin)
+
+```bash
+bash scripts/build-deb.sh                 # construit dist/vigie_1.0.0_all.deb
+sudo dpkg -i dist/vigie_1.0.0_all.deb     # installe /usr/bin/vigie
+systemctl --user daemon-reload
+systemctl --user enable --now vigie.service
+```
+
+Le paquet ne démarre **rien** au niveau système : le service reste utilisateur.
+`README.en.md` sert de page d'accueil pour un public international.
 
 `install.sh` **propose** zram à la fin (question `[o/N]`), ne l'impose jamais, et rappelle la commande si vous refusez. Aucune modification système n'a lieu sans ce choix explicite.
 
@@ -239,6 +253,40 @@ Arrêt d'urgence des corrections : case « bouclier » du tableau de bord, ou `v
 - rapports JSON/HTML **anonymisés** (URL, courriels, chemins personnels neutralisés).
 
 Un gel total du noyau ne peut pas être corrigé par un service Python : il sert à l'**expliquer** après redémarrage.
+
+### La boîte noire anti-gel
+
+Le démon écrit un instantané minuscule (moins de 300 octets) dans
+`~/.local/state/vigie/blackbox.jsonl` toutes les 5 secondes, et le fait tourner
+sur deux fichiers de 8 Mio : une heure de gel tient dans 3 Mio. Si la machine se
+fige complètement, le dernier instantané est la seule trace survivante.
+
+```bash
+vigie blackbox                # l'enregistrement est-il actif, à quelle fréquence
+vigie blackbox --tail 20      # les 20 derniers instantanés (JSON)
+vigie blackbox --report       # dernier gel : heure, silence, état, 30 min d'avant
+vigie blackbox --disable      # couper l'enregistrement (redémarrer le service)
+```
+
+Au redémarrage, le service **retrouve le trou** dans le journal, l'explique dans
+la chronologie et propose le rapport. Contenu : mémoire, swap, pression PSI,
+charge, 3 plus gros processus (nom + Mio), et rien d'autre — jamais de contenu de
+document, d'URL, de titre de fenêtre ni de mot de passe.
+
+### L'alerte « risque de gel »
+
+Une alerte n'est pas émise sur un seul indicateur, mais sur leur combinaison :
+
+| Signal | Seuil par défaut |
+|---|---|
+| swap occupé | ≥ 70 % |
+| pression mémoire (`some avg10`) | ≥ 25, ou `full avg10` ≥ 5 |
+| pression disque (`some avg10`) | ≥ 40 |
+| mémoire disponible | ≤ 8 % |
+
+Deux signaux → avertissement, trois → critique, avec les deux plus gros
+consommateurs nommés et le conseil d'enregistrer le travail en cours. Réglable
+dans `[thresholds.freeze]`.
 
 ---
 
@@ -432,6 +480,21 @@ vigie timeline --minutes 30
 
 ---
 
+## 12 bis. Migration depuis l'ancien nom « Linux Guardian »
+
+Le logiciel s'appelait « Linux Guardian » jusqu'à la version 1.0. Le renommage
+complet est automatisé, sans perte : configuration, modèles de dictée, base
+SQLite (renommée `guardian.db` → `vigie.db`), unité systemd remplacée et
+raccourci de dictée repointé.
+
+```bash
+bash scripts/migrate-to-vigie.sh --dry-run   # montre chaque action
+bash scripts/migrate-to-vigie.sh             # applique
+```
+
+Une sauvegarde est déposée dans `~/.local/state/vigie-migration-<date>/` si la
+destination contenait déjà des fichiers ; aucun ancien dossier n'est supprimé.
+
 ## 13. Mise à jour et désinstallation
 
 ```bash
@@ -464,7 +527,7 @@ vigie timeline --minutes 30
 cd ~/vigie && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-165 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
+175 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation dictée), écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements), livraison (écriture puis parole), boîte noire (instantanés sans donnée personnelle, rotation à deux fichiers, détection des trous, rapport) et alerte « risque de gel » (un signal isolé reste silencieux, deux avertissent, trois passent en critique).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -478,7 +541,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> vigie && cd vigie
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 165 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 175 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/vigie/` et `~/.local/share/vigie/`.
