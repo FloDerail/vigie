@@ -263,7 +263,10 @@ Chaque dictée est **livrée** (`guardian/delivery.py`) : le texte est écrit da
 |---|---|
 | `dictation.type_into_field` | écrire ou non le texte dans le champ actif |
 | `dictation.speak_transcript` | lire ou non la transcription (défaut `true`) |
+| `dictation.spoken_punctuation` | transformer la ponctuation prononcée en signes (défaut `true`) |
 | `dictation.keyboard_injection` | autoriser le repli clavier `ydotool` |
+
+Ponctuation dictée : « virgule » → `,`, « point » / « point final » → `.`, « point d'interrogation » → `?`, « point d'exclamation » → `!`, « point-virgule » → `;`, « deux points » → `:`, « ouvrez/fermez la parenthèse » → `( )`, « ouvrez/fermez les guillemets » → `« »`, « nouvelle ligne » → saut de ligne, avec espaces insécables français et majuscule de phrase. Les expressions figées (« point de vue », « au point », « un point à voir ») ne sont pas touchées.
 
 Aucun moteur n'est installé par défaut : la commande explique les options (whisper.cpp, vosk, openai-whisper) et attend votre accord.
 
@@ -427,6 +430,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-159 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
+165 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) dictée (détection des moteurs), disposition clavier (accents, majuscules, touches mortes, remplacements) et livraison (AT-SPI, repli clavier, parole indépendante).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
