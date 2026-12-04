@@ -53,6 +53,8 @@ echo "==> Suppression des lanceurs, de l'entrée de menu et de l'icône"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 run rm -f "$BIN_DIR/vigie" "$BIN_DIR/vigie-dashboard"
 run rm -f "$APPLICATIONS_DIR/vigie.desktop"
+# Entrée de l'ancien nom, si elle traîne encore d'une installation antérieure.
+run rm -f "$APPLICATIONS_DIR/linux-guardian.desktop"
 run rm -f "$ICON_DIR/vigie.svg"
 if [ "$DRY_RUN" -eq 0 ]; then
   update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true

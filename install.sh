@@ -127,6 +127,18 @@ fi
 echo "    $APPLICATIONS_DIR/vigie.desktop"
 echo "    $ICON_DIR/vigie.svg"
 
+# Entrée de menu de l'ancien nom (Linux Guardian) : elle pointe vers un
+# programme qui n'existe plus après le renommage. On la retire plutôt que de
+# laisser une icône morte dans le menu, mais seulement si sa cible est absente.
+LEGACY_ENTRY="$APPLICATIONS_DIR/linux-guardian.desktop"
+if [ -f "$LEGACY_ENTRY" ]; then
+  LEGACY_TARGET="$(sed -n 's|^Exec=\([^ ]*\).*|\1|p' "$LEGACY_ENTRY" | head -n 1)"
+  if [ -z "$LEGACY_TARGET" ] || [ ! -e "$LEGACY_TARGET" ]; then
+    run rm -f "$LEGACY_ENTRY"
+    echo "    ancienne entrée retirée : linux-guardian.desktop (programme absent)"
+  fi
+fi
+
 # --- 5 bis. épinglage dans la barre des tâches ----------------------------
 if [ "$NO_DOCK" -eq 1 ]; then
   echo "    barre des tâches : ignorée (--no-dock)"
