@@ -2,6 +2,9 @@
 
 **Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur sur Ubuntu 24.04/Zorin OS 18.2, GNOME 46, Wayland).
 
+**En clair :** Vigie surveille votre ordinateur et vous prévient **avant** qu'il ne se fige,
+en nommant le logiciel qui pose problème. Tout reste sur votre machine.
+
 Vigie observe en continu la mémoire, le swap, le processeur, le GPU Intel, les écrans, le stockage et les applications critiques (navigateurs, éditeurs, montage vidéo). Il alerte avant la saturation, n'applique que des corrections sans risque, et conserve une chronologie détaillée pour comprendre les blocages.
 
 ```bash
@@ -17,6 +20,87 @@ vigie dashboard
 | Prérequis | Linux, Python ≥ 3.11, `python3-gi`, GTK 4 + libadwaita, `psutil`, systemd utilisateur |
 | Dépendances optionnelles | `speech-dispatcher` (voix), `vosk` + modèle français (dictée), un CLI d'IA déjà connecté (analyse) |
 | Privilèges | aucun pour fonctionner ; `sudo` seulement pour zram ou pour vider le swap, sur votre demande |
+
+---
+
+## Vous n'êtes pas informaticien ? Commencez ici
+
+**En une phrase :** Vigie regarde votre ordinateur en permanence et vous prévient
+**avant** qu'il ne se fige, en vous disant quel logiciel pose problème.
+
+### À quoi ça ressemble
+
+Une fenêtre avec un anneau de santé et un score sur 100 (« État général : Bon,
+score 88/100 », puis « À surveiller », « Dégradé », « Critique »), qui dit en une
+phrase ce qui dégrade la machine. En
+dessous : la mémoire et le swap, le processeur, le GPU Intel, l'état de vos trois
+écrans, les plus gros consommateurs et l'historique des incidents. Tout est en
+français, rien à configurer.
+
+```bash
+vigie dashboard      # ouvrir la fenêtre
+```
+
+### Installer en trois étapes
+
+```bash
+git clone https://github.com/FloDerail/vigie && cd vigie   # 1. récupérer
+./install.sh                                               # 2. installer
+vigie dashboard                                           # 3. regarder
+```
+
+Aucun mot de passe administrateur n'est demandé. Vigie s'installe dans votre
+dossier personnel, démarre tout seul à l'ouverture de la session, et se
+désinstalle par `./uninstall.sh`. Pour voir d'abord ce qui serait fait, sans
+rien modifier : `./install.sh --dry-run`.
+
+### Ce que Vigie ne fera jamais, même si vous le lui demandez
+
+- supprimer un fichier personnel, un projet ou un montage vidéo ;
+- fermer ou relancer **Drift** : il est seulement signalé, jamais touché ;
+- tuer une application sans votre accord explicite ;
+- redémarrer l'ordinateur, GNOME, le pilote graphique ou le noyau ;
+- vider le cache mémoire « pour faire de la place » : ça ne libère rien d'utile ;
+- envoyer quoi que ce soit sur Internet.
+
+### Questions fréquentes
+
+**Est-ce que mes données partent sur Internet ?**
+Non. Vigie lit votre propre machine (`/proc`, journaux système) et écrit son
+historique dans un fichier chez vous. La seule sortie possible est l'analyse par
+un assistant que **vous** avez déjà installé, et elle est facultative.
+
+**Faut-il être administrateur ?**
+Non pour l'essentiel. Le mot de passe n'est demandé que pour deux gestes
+précis, sur votre demande : activer le swap compressé (zram) ou vider le swap.
+
+**Pourquoi mon écran s'est-il figé alors que Vigie tournait ?**
+Quand la machine se bloque complètement, plus aucun logiciel ne répond — y
+compris Vigie. C'est pour cela qu'il enregistre ses mesures en continu sur le
+disque : après un redémarrage, `vigie blackbox --report` raconte ce qui se
+passait dans les minutes d'avant.
+
+**Qu'est-ce que la « boîte noire » ?**
+Comme celle d'un avion : un relevé court et régulier (mémoire, swap, processeur,
+trois plus gros logiciels) qui permet de comprendre un blocage après coup. Elle
+ne contient aucun document, aucune adresse web complète, aucun mot de passe.
+
+**Ça marche sur mon Zorin OS en Wayland ?**
+Oui : c'est exactement la configuration sur laquelle Vigie est développé et
+testé (trois écrans compris).
+
+**Et la dictée vocale ?**
+Elle vit dans une application séparée, **[Plume](https://github.com/FloDerail/plume)** :
+les deux s'installent et fonctionnent indépendamment.
+
+### Si quelque chose ne va pas
+
+```bash
+vigie check                 # état de santé complet, en clair
+vigie dashboard             # la fenêtre
+vigie settings              # les réglages
+vigie blackbox --report     # ce qui s'est passé avant un blocage
+```
 
 ---
 
