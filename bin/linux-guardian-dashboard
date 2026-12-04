@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Lanceur du tableau de bord graphique de Linux Guardian (GTK 4 / Wayland).
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
+
+export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
+exec python3 -m guardian.dashboard "$@"

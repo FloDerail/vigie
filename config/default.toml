@@ -1,0 +1,168 @@
+# Configuration de Linux Guardian
+# Copiez ce fichier vers ~/.config/linux-guardian/config.toml puis adaptez-le.
+
+[general]
+# Intervalle de surveillance normal (secondes).
+interval_seconds = 5
+# Intervalle réduit utilisé lorsqu'une anomalie est en cours.
+fast_interval_seconds = 2
+# Fréquence d'enregistrement des mesures historiques (secondes).
+sample_interval_seconds = 30
+# Durée de conservation de l'historique (jours).
+retention_days = 14
+# Langue des messages (fr uniquement pour l'instant).
+language = "fr"
+
+[protection]
+# Autorise les corrections automatiques de niveau 2 (toujours bénignes).
+# Un fichier ~/.local/state/linux-guardian/CORRECTIONS_DISABLED désactive tout.
+auto_corrections = true
+# Mode simulation : aucune action réelle, tout est journalisé.
+dry_run = false
+# Notifications bureau.
+notifications = true
+# Délai minimal entre deux notifications identiques (secondes).
+notification_cooldown_seconds = 600
+
+[thresholds.memory]
+warn_percent = 85
+critical_percent = 93
+available_warn_mb = 1500
+available_critical_mb = 700
+# Pression mémoire PSI (avg10, en %).
+pressure_warn = 10.0
+pressure_critical = 30.0
+
+[thresholds.swap]
+warn_percent = 60
+critical_percent = 85
+# Swap-in + swap-out cumulés, en Kio/s.
+io_warn_kbs = 4096
+io_critical_kbs = 16384
+
+[thresholds.cpu]
+warn_percent = 85
+critical_percent = 95
+# Durée avant de considérer une surcharge CPU comme anormale (secondes).
+sustained_seconds = 120
+throttle_temp_c = 90
+
+[thresholds.gpu]
+# Nombre d'erreurs pilote xe tolérées sur la fenêtre de diagnostic avant alerte.
+error_warn = 1
+error_critical = 5
+
+[thresholds.disk]
+free_warn_percent = 12
+free_critical_percent = 5
+io_pressure_warn = 20.0
+io_pressure_critical = 50.0
+
+[thresholds.process]
+# RSS (Mio) à partir duquel un processus est considéré comme gourmand.
+rss_warn_mb = 1500
+rss_critical_mb = 3000
+# Croissance considérée comme une fuite mémoire (Mio par minute).
+leak_slope_mb_per_min = 40.0
+# Durée minimale d'observation avant de conclure à une fuite (minutes).
+leak_min_window_minutes = 10
+# Durée au-delà de laquelle un processus en état D est signalé (secondes).
+uninterruptible_warn_seconds = 30
+
+[display]
+# Nombre d'écrans attendus ; une différence déclenche une information.
+expected_screens = 3
+
+[watchlist]
+# Applications suivies en priorité. Clés = nom affiché, valeurs = motifs
+# recherchés dans le nom de commande ou l'identifiant Flatpak.
+[watchlist.apps]
+Opera = ["opera", "com.opera.Opera"]
+Firefox = ["firefox", "org.mozilla.firefox"]
+"Claude Desktop" = ["claude-desktop", "claude_desktop", "com.anthropic.Claude"]
+Drift = ["drift", "org.cutwire.Drift"]
+"GNOME Shell" = ["gnome-shell"]
+"Nautilus" = ["nautilus"]
+"Code" = ["code", "com.visualstudio.code"]
+
+[recovery]
+# Applications qu'il est INTERDIT de fermer ou relancer automatiquement.
+never_auto_restart = ["Drift", "GNOME Shell"]
+# Applications fermables uniquement après confirmation explicite de l'utilisateur.
+require_confirmation = ["Opera", "Firefox", "Claude Desktop", "Code"]
+# Vidage de la mémoire récupérable de Linux Guardian lui-même (sûr).
+purge_own_temp = true
+# Rotation de ses propres journaux.
+rotate_own_logs = true
+# Élagage de sa propre base de données.
+prune_own_database = true
+# Intervalles (secondes) des tâches d'entretien automatique.
+maintenance_interval_seconds = 1800
+
+[ai]
+# Analyse assistée par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini).
+# Aucun appel n'est automatique : seule la commande `linux-guardian ask` envoie des données.
+enabled = true
+# "auto" choisit le premier CLI détecté (vibe, claude, gemini, ollama).
+provider = "auto"
+# Fenêtre d'historique transmise (heures).
+hours = 6
+# Délai maximal d'une analyse (secondes).
+timeout_seconds = 180
+# Taille maximale de la réponse conservée.
+max_output_chars = 8000
+# Prononcer le résumé de l'analyse à voix haute (dépend de [dictation]
+# Dictée vocale locale (parole -> texte). Aucun moteur n'est fourni :
+# installez whisper.cpp, vosk ou openai-whisper (avec votre accord).
+seconds = 8
+# Chemins des modèles locaux.
+whisper_model = "~/modeles/ggml-fr-base.bin"
+vosk_model = "~/modeles/vosk-fr"
+openai_whisper_model = "base"
+# Envoyer automatiquement la transcription à l'assistant IA.
+then_ask = false
+
+[voice]).
+speak = false
+# Modèle local pour Ollama si utilisé.
+local_model = "llama3.2"
+
+[dictation]
+# Dictée vocale locale (parole -> texte). Aucun moteur n'est fourni :
+# installez whisper.cpp, vosk ou openai-whisper (avec votre accord).
+seconds = 8
+# Chemins des modèles locaux.
+whisper_model = "~/modeles/ggml-fr-base.bin"
+vosk_model = "~/modeles/vosk-fr"
+openai_whisper_model = "base"
+# Envoyer automatiquement la transcription à l'assistant IA.
+then_ask = false
+
+[voice]
+# Annonces vocales des alertes (speech-dispatcher, déjà présent sur Zorin OS).
+# Désactivé par défaut : la voix est une option, jamais une surprise.
+enabled = false
+# Gravité minimale annoncée : "critical" (recommandé), "warning" ou "info".
+min_severity = "critical"
+# Langue et réglages de la voix (spd-say).
+language = "fr"
+rate = 0
+volume = -10
+# Temporisation entre deux annonces (secondes) et quota horaire.
+cooldown_seconds = 120
+max_per_hour = 6
+
+[diagnostics]
+# Fenêtre d'analyse des journaux avant de conclure à un incident (minutes).
+journal_lookback_minutes = 30
+# Nombre maximal de lignes de journal lues par collecte.
+journal_max_lines = 3000
+# Détection des arrêts non propres (gel / coupure) au démarrage.
+detect_previous_crash = true
+# Anonymisation des rapports (URL, chemins personnels, courriels).
+anonymize_reports = true
+
+[dashboard]
+refresh_seconds = 2
+# Points affichés dans les graphiques d'évolution.
+sparkline_points = 120

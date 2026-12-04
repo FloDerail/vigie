@@ -1,0 +1,26 @@
+[Desktop Entry]
+Type=Application
+Version=1.0
+Name=Linux Guardian
+Name[fr]=Linux Guardian
+GenericName=Surveillance système
+Comment=Surveille la mémoire, le swap, le GPU Intel et les applications pour prévenir les blocages
+Comment[fr]=Surveille la mémoire, le swap, le GPU Intel et les applications pour prévenir les blocages
+Exec=@PROJECT_DIR@/bin/linux-guardian dashboard
+Icon=linux-guardian
+Terminal=false
+Categories=System;Monitor;GTK;
+Keywords=surveillance;memoire;swap;gpu;diagnostic;linux;guardian;
+StartupNotify=true
+X-GNOME-UsesNotifications=true
+Actions=report;simulate;
+
+[Desktop Action report]
+Name=Rapport de diagnostic (HTML)
+Name[fr]=Rapport de diagnostic (HTML)
+Exec=@PROJECT_DIR@/bin/linux-guardian report --hours 24 --format html --open
+
+[Desktop Action simulate]
+Name=Mode simulation (terminal)
+Name[fr]=Mode simulation (terminal)
+Exec=gnome-terminal --title=Linux Guardian -- bash -lc "@PROJECT_DIR@/bin/linux-guardian simulate; echo; read -n1 -r -p 'Appuyez sur une touche pour fermer…'"

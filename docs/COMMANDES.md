@@ -1,0 +1,289 @@
+# Documentation des commandes — Linux Guardian
+
+Toutes les commandes fonctionnent **sans privilège administrateur**.
+Binaire : `linux-guardian` (installé dans `~/.local/bin`) ou `./bin/linux-guardian` depuis le projet.
+
+```bash
+linux-guardian --help            # aide générale
+linux-guardian <commande> --help # aide d'une commande
+```
+
+---
+
+## 1. Supervision
+
+### `status`
+État courant : score de santé, facteurs dégradants, mémoire, swap, CPU, GPU, écrans, disque, applications gourmandes.
+
+```bash
+linux-guardian status
+```
+
+- Lit l'état publié par le démon s'il a moins de 30 secondes.
+- Sinon, effectue une **mesure directe** (lecture seule) et l'indique clairement.
+
+Extrait :
+
+```
+Linux Guardian 1.0.0 — état publié il y a 2 s (PID 4123)
+Corrections : activées
+Santé      : À surveiller (74/100)
+  · swap à 98 %
+Mémoire    :  86.0 % — 13000 Mio utilisés, 2000 Mio disponibles
+Swap       :  93.0 % — 1818 Mio (12 Kio/s)
+```
+
+### `watch`
+Lance la surveillance au premier plan (c'est ce que fait le service systemd).
+
+```bash
+linux-guardian watch                    # cadence normale
+linux-guardian watch --interval 10      # cadence personnalisée
+linux-guardian watch --dry-run          # aucune correction, tout est journalisé
+linux-guardian watch --verbose          # journalisation aussi sur la sortie d'erreur
+```
+
+Arrêt propre : `Ctrl+C` ou `SIGTERM`.
+
+### `check`
+Audit de compatibilité en lecture seule : Python, psutil, SQLite, session, pilote GPU, Mesa, écrans, outils, GTK. Code de sortie `0` si tout est conforme.
+
+```bash
+linux-guardian check
+```
+
+---
+
+## 2. Interface graphique
+
+### `dashboard`
+Ouvre le tableau de bord GTK 4 / libadwaita (compatible Wayland).
+
+```bash
+linux-guardian dashboard
+# ou, depuis le menu Applications :
+linux-guardian-dashboard
+```
+
+Contenu : anneau de santé, cartes mémoire/swap/CPU/GPU avec courbes, températures et ventilation, état des trois écrans (connecteur, résolution, fréquence, actif/désactivé), applications gourmandes, alertes avec recommandations, historique des incidents et des actions.
+
+Actions de l'en-tête :
+
+| Élément | Effet |
+|---|---|
+| 🛡️ bouclier | active/désactive immédiatement les corrections automatiques |
+| 💾 disquette | génère et ouvre un rapport HTML |
+| ⋮ menu | rapport JSON, dossier des rapports, quitter |
+
+Le tableau de bord fonctionne même si le démon est arrêté (mesure directe), et le signale.
+
+---
+
+## 3. Diagnostic
+
+### `events`
+Derniers événements enregistrés.
+
+```bash
+linux-guardian events                      # 25 derniers
+linux-guardian events --limit 100
+linux-guardian events --severity critical  # critiques seulement
+```
+
+### `timeline`
+Chronologie fusionnée : alertes internes + journaux noyau/session, sur une fenêtre donnée. C'est l'outil à utiliser pour comprendre ce qui a précédé un blocage.
+
+```bash
+linux-guardian timeline --minutes 30
+linux-guardian timeline --minutes 120
+```
+
+### `report`
+Rapport de diagnostic exportable.
+
+```bash
+linux-guardian report                            # HTML, 24 h
+linux-guardian report --format json
+linux-guardian report --hours 6 --open
+linux-guardian report --hours 48 --format json --open
+```
+
+Sections : profil système, synthèse, recommandations, répartition des anomalies, chronologie, anomalies de journal, historique des démarrages (propre / non propre), note de confidentialité.
+
+**Anonymisation** : URL, adresses de courriel et chemins `/home/<utilisateur>` sont neutralisés.
+
+### `db-stats`
+Statistiques de la base locale.
+
+```bash
+linux-guardian db-stats
+```
+
+---
+
+## 4. Sécurité et simulation
+
+### `simulate`
+Mode DRY RUN : affiche la configuration effective et **décrit** les actions de niveau 2 sans les exécuter.
+
+```bash
+linux-guardian simulate
+```
+
+### `disable-corrections` / `enable-corrections`
+Arrêt d'urgence immédiat des corrections automatiques (fichier `~/.local/state/linux-guardian/CORRECTIONS_DISABLED`). Le démon applique le changement dès le cycle suivant.
+
+```bash
+linux-guardian disable-corrections
+linux-guardian enable-corrections
+```
+
+### `notify-test`
+Vérifie que les notifications bureau fonctionnent.
+
+```bash
+linux-guardian notify-test
+```
+
+---
+
+## 4 ter. Analyse par un assistant IA
+
+Aucune donnée ne part sans une action explicite. Les CLI déjà authentifiés sont réutilisés (aucune clé stockée).
+
+```bash
+linux-guardian ai-providers                       # assistants détectés
+linux-guardian ask                                # question par défaut
+linux-guardian ask "pourquoi le gel ?"            # question libre
+linux-guardian ask --provider claude              # forcer un assistant
+linux-guardian ask --hours 12 --speak             # fenêtre plus large + résumé parlé
+linux-guardian ask --print-prompt                 # aperçu du prompt, envoi nul
+```
+
+| Option | Effet |
+|---|---|
+| `--provider` | `vibe`, `claude`, `gemini`, `ollama` (défaut `auto` : premier disponible) |
+| `--hours` | fenêtre d'historique transmise |
+| `--timeout` | délai maximal en secondes |
+| `--speak` | prononce le résumé via speech-dispatcher |
+| `--print-prompt` | affiche le prompt exact sans rien envoyer |
+
+Comportement : si l'assistant choisi est en quota ou déconnecté, les suivants sont essayés (mode auto) et le motif est affiché ; la sortie est nettoyée des codes ANSI, tronquée à `ai.max_output_chars`, et enregistrée dans la table `actions`.
+
+Tableau de bord : **⋮ → Analyser avec l'IA…** — question éditable, boutons « Copier », « Prononcer », « Voir le prompt ».
+
+---
+
+## 4 bis. Annonces vocales
+
+Option **désactivée par défaut**, sans dépendance à installer (speech-dispatcher est déjà présent).
+
+```bash
+linux-guardian voice-test    # annonce de test (français), même si l'option est coupée
+linux-guardian voice-on      # active les annonces d'alertes
+linux-guardian voice-off     # coupe immédiatement
+```
+
+Règles appliquées :
+
+| Règle | Valeur par défaut |
+|---|---|
+| gravité minimale | `critical` |
+| annonces simultanées | 1 seule (la plus grave du cycle) |
+| temporisation | 120 s |
+| quota | 6 par heure |
+| longueur | ~180 caractères, coupés proprement |
+| contenu | aucune URL, aucun chemin, aucun courriel, aucun emoji |
+| langue / vitesse / volume | `fr`, 0, -10 (`voice.*` dans la configuration) |
+
+Dans le tableau de bord : **⋮ → Annonces vocales**.
+
+Contrôle direct des fichiers d'état :
+
+```bash
+ls ~/.local/state/linux-guardian/ | grep VOICE     # VOICE_ENABLED ou VOICE_DISABLED
+```
+
+`VOICE_DISABLED` est prioritaire sur `VOICE_ENABLED` et sur `voice.enabled`.
+
+---
+
+## 5. Service systemd utilisateur
+
+Aucun privilège administrateur n'est utilisé : unité dans `~/.config/systemd/user/`.
+
+```bash
+systemctl --user status  linux-guardian.service
+systemctl --user start   linux-guardian.service
+systemctl --user stop    linux-guardian.service
+systemctl --user restart linux-guardian.service
+systemctl --user disable linux-guardian.service
+
+journalctl --user -u linux-guardian.service -n 50 --no-pager
+journalctl --user -u linux-guardian.service -f
+```
+
+Raccourci équivalent :
+
+```bash
+linux-guardian service-status
+```
+
+Durcissement appliqué par l'unité : `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome=read-only` avec écriture limitée aux trois répertoires de l'application, `MemoryMax=256M`, `CPUQuota=20%`, `Nice=10`, `IOSchedulingClass=idle`.
+
+---
+
+## 6. Scripts du projet
+
+| Script | Rôle | Options |
+|---|---|---|
+| `install.sh` | installation utilisateur complète, vérification des dépendances, service, entrée de menu, icône et épinglage dans la barre des tâches | `--dry-run`, `--no-service`, `--no-dock` |
+| `uninstall.sh` | arrêt et suppression du service, lanceurs, entrée de menu, icône et épinglage ; données conservées par défaut | `--purge`, `--keep-service`, `--dry-run` |
+| `update.sh` | sauvegarde de la base, récupération git éventuelle, tests unitaires, redémarrage | — |
+
+### Barre des tâches GNOME
+
+L'icône est épinglée dans les favoris (`org.gnome.shell favorite-apps`) et affichée par l'extension `zorin-taskbar`. Actions disponibles :
+
+| Action | Effet |
+|---|---|
+| clic gauche | ouvre le tableau de bord |
+| clic droit → *Rapport de diagnostic (HTML)* | génère et ouvre le rapport 24 h |
+| clic droit → *Mode simulation (terminal)* | affiche ce que le logiciel ferait, sans rien modifier |
+
+Contrôle manuel :
+
+```bash
+gsettings get org.gnome.shell favorite-apps        # vérifier la présence de linux-guardian.desktop
+gtk-launch linux-guardian                          # simuler un clic sur l'icône
+```
+
+---
+
+## 7. Fichiers utilisés
+
+| Chemin | Contenu |
+|---|---|
+| `~/.config/linux-guardian/config.toml` | configuration |
+| `~/.local/share/linux-guardian/guardian.db` | historique SQLite (mesures, événements, incidents, actions) |
+| `~/.local/share/linux-guardian/reports/` | rapports JSON/HTML |
+| `~/.local/share/linux-guardian/tmp/` | fichiers temporaires propres à l'application |
+| `~/.local/state/linux-guardian/logs/guardian.log` | journal rotatif (2 × 5 Mio max) |
+| `~/.local/state/linux-guardian/state.json` | état partagé avec le tableau de bord |
+| `~/.local/state/linux-guardian/backups/` | sauvegardes de la base (mise à jour) |
+| `~/.local/state/linux-guardian/CORRECTIONS_DISABLED` | arrêt d'urgence des corrections |
+| `~/.local/state/linux-guardian/VOICE_ENABLED` / `VOICE_DISABLED` | état des annonces vocales |
+| `~/.local/share/icons/hicolor/scalable/apps/linux-guardian.svg` | icône personnalisée |
+
+---
+
+## 8. Tests
+
+```bash
+cd ~/linux-guardian
+PYTHONPATH=. python3 -m unittest discover -s tests -v
+```
+
+59 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature).
+
+Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
