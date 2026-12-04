@@ -1,0 +1,209 @@
+"""Insertion de texte dans le champ actif, via AT-SPI (accessibilité GNOME).
+
+Sous Wayland, aucune application ne peut simuler des frappes clavier sans
+privilège particulier. En revanche, l'interface d'accessibilité AT-SPI permet
+d'**insérer du texte dans le champ qui a réellement le focus**, ce qui donne une
+saisie vocale utilisable partout (GTK, navigateurs, éditeurs…).
+
+Garde-fous :
+
+* on n'écrit que dans la **fenêtre active**, jamais « ailleurs » ;
+* on n'écrit que si un champ éditable y a le focus ;
+* on refuse d'écrire dans Linux Guardian lui-même ;
+* en cas de doute, on n'écrit rien et on le signale (le texte reste disponible
+  dans le presse-papiers de la fenêtre de secours).
+"""
+
+from __future__ import annotations
+
+import os
+from dataclasses import dataclass
+
+import gi
+
+gi.require_version("Atspi", "2.0")
+
+from gi.repository import Atspi  # noqa: E402
+
+
+@dataclass
+class TypingTarget:
+    """Champ de saisie visé."""
+
+    found: bool
+    application: str = ""
+    window: str = ""
+    role: str = ""
+    detail: str = ""
+
+    @property
+    def label(self) -> str:
+        if not self.found:
+            return self.detail or "aucun champ actif"
+        return f"{self.application} — {self.role}"
+
+
+def accessibility_active() -> bool:
+    """L'accessibilité est-elle activée dans GNOME ?"""
+    try:
+        from .util import run
+
+        result = run(
+            ["gsettings", "get", "org.gnome.desktop.interface", "toolkit-accessibility"], timeout=5
+        )
+        return result.returncode == 0 and "true" in (result.stdout or "").lower()
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _state(node: Atspi.Accessible) -> Atspi.StateSet | None:
+    try:
+        return node.get_state_set()
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _has_state(node: Atspi.Accessible, state: Atspi.StateType) -> bool:
+    states = _state(node)
+    try:
+        return bool(states and states.contains(state))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _walk(node: Atspi.Accessible, depth: int = 0, limit: int = 4000) -> list[Atspi.Accessible]:
+    collected: list[Atspi.Accessible] = []
+    if depth > 30 or len(collected) > limit:
+        return collected
+    try:
+        count = node.get_child_count()
+    except Exception:  # noqa: BLE001
+        return collected
+    for index in range(count):
+        try:
+            child = node.get_child_at_index(index)
+        except Exception:  # noqa: BLE001
+            continue
+        if child is None:
+            continue
+        collected.append(child)
+        if len(collected) >= limit:
+            break
+        collected.extend(_walk(child, depth + 1, limit))
+    return collected
+
+
+def _active_frame() -> tuple[Atspi.Accessible | None, str, str]:
+    """Fenêtre active du bureau, avec le nom de l'application."""
+    desktop = Atspi.get_desktop(0)
+    for index in range(desktop.get_child_count()):
+        try:
+            application = desktop.get_child_at_index(index)
+        except Exception:  # noqa: BLE001
+            continue
+        if application is None:
+            continue
+        try:
+            app_name = application.get_name() or ""
+        except Exception:  # noqa: BLE001
+            app_name = ""
+        for child_index in range(application.get_child_count()):
+            try:
+                frame = application.get_child_at_index(child_index)
+            except Exception:  # noqa: BLE001
+                continue
+            if frame is None:
+                continue
+            if _has_state(frame, Atspi.StateType.ACTIVE):
+                try:
+                    window_name = frame.get_name() or ""
+                except Exception:  # noqa: BLE001
+                    window_name = ""
+                return frame, app_name, window_name
+    return None, "", ""
+
+
+def find_target() -> tuple[TypingTarget, Atspi.Accessible | None]:
+    """Repère le champ éditable qui a le focus dans la fenêtre active."""
+    if not accessibility_active():
+        return (
+            TypingTarget(False, detail="accessibilité GNOME désactivée (écriture directe impossible)"),
+            None,
+        )
+
+    try:
+        frame, app_name, window_name = _active_frame()
+    except Exception as exc:  # noqa: BLE001
+        return TypingTarget(False, detail=f"AT-SPI indisponible : {exc}"), None
+
+    if frame is None:
+        return TypingTarget(False, detail="aucune fenêtre active détectée"), None
+    if "linux guardian" in app_name.lower() or "linux guardian" in window_name.lower():
+        return (
+            TypingTarget(False, app_name, window_name, detail="fenêtre Linux Guardian : écriture refusée"),
+            None,
+        )
+
+    # Aucun repli : le texte ne doit aller que dans le champ qui a réellement le
+    # focus, pour ne jamais écrire dans un champ choisi au hasard.
+    nodes = [frame, *_walk(frame)]
+    for node in nodes:
+        try:
+            if node.get_editable_text_iface() is None:
+                continue
+        except Exception:  # noqa: BLE001
+            continue
+        if _has_state(node, Atspi.StateType.FOCUSED):
+            try:
+                role = node.get_role_name() or ""
+            except Exception:  # noqa: BLE001
+                role = ""
+            return TypingTarget(True, app_name, window_name, role, "champ focalisé"), node
+
+    return TypingTarget(
+        False,
+        app_name,
+        window_name,
+        detail="aucun champ de saisie n'a le focus dans la fenêtre active",
+    ), None
+
+
+def insert_text(text: str) -> tuple[bool, str]:
+    """Insère le texte dans le champ actif. Renvoie (succès, message)."""
+    if not text.strip():
+        return False, "texte vide"
+    target, node = find_target()
+    if not target.found or node is None:
+        return False, target.detail or "aucun champ actif"
+    try:
+        editable = node.get_editable_text_iface()
+        if editable is None:
+            return False, "champ non modifiable"
+        position = 0
+        text_iface = node.get_text_iface()
+        if text_iface is not None:
+            try:
+                position = text_iface.get_character_count()
+            except Exception:  # noqa: BLE001
+                position = 0
+        ok = editable.insert_text(position, text, len(text))
+    except Exception as exc:  # noqa: BLE001
+        return False, f"écriture impossible : {exc}"
+    if ok:
+        return True, f"texte inséré dans {target.label}"
+    return False, "le champ a refusé l'insertion"
+
+
+def environment_ok() -> tuple[bool, str]:
+    """Vérifie rapidement que l'écriture directe est possible."""
+    if not os.environ.get("DBUS_SESSION_BUS_ADDRESS") and not os.environ.get("WAYLAND_DISPLAY"):
+        return False, "session graphique non détectée"
+    if not accessibility_active():
+        return False, "activez l'accessibilité : gsettings set org.gnome.desktop.interface toolkit-accessibility true"
+    try:
+        frame, app, _window = _active_frame()
+    except Exception as exc:  # noqa: BLE001
+        return False, f"AT-SPI indisponible : {exc}"
+    if frame is None:
+        return False, "aucune fenêtre active"
+    return True, f"prêt (fenêtre active : {app})"

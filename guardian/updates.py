@@ -143,15 +143,16 @@ def check_snap(timeout: float = 45.0) -> tuple[list[UpdateEntry], str | None]:
 def check_updates(timeout: float = 45.0) -> UpdatesReport:
     """Interroge les trois sources, sans jamais rien installer."""
     report = UpdatesReport()
-    for checker in (check_apt, check_flatpak, check_snap):
+    sources = (("apt", check_apt), ("flatpak", check_flatpak), ("snap", check_snap))
+    for name, checker in sources:
         try:
             entries, error = checker(timeout=timeout)
         except Exception as exc:  # noqa: BLE001 - une source défaillante ne doit pas tout bloquer
-            report.errors.append(f"{checker.__name__} : {exc}")
+            report.errors.append(f"{name} : {exc}")
             continue
         report.entries.extend(entries)
         if error:
-            report.errors.append(f"{checker.__name__} : {error}")
+            report.errors.append(f"{name} : {error}")
     return report
 
 

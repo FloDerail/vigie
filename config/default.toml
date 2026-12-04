@@ -111,18 +111,7 @@ hours = 6
 timeout_seconds = 180
 # Taille maximale de la réponse conservée.
 max_output_chars = 8000
-# Prononcer le résumé de l'analyse à voix haute (dépend de [dictation]
-# Dictée vocale locale (parole -> texte). Aucun moteur n'est fourni :
-# installez whisper.cpp, vosk ou openai-whisper (avec votre accord).
-seconds = 8
-# Chemins des modèles locaux.
-whisper_model = "~/modeles/ggml-fr-base.bin"
-vosk_model = "~/modeles/vosk-fr"
-openai_whisper_model = "base"
-# Envoyer automatiquement la transcription à l'assistant IA.
-then_ask = false
-
-[voice]).
+# Prononcer le résumé de l'analyse à voix haute (dépend de [voice]).
 speak = false
 # Modèle local pour Ollama si utilisé.
 local_model = "llama3.2"
@@ -130,13 +119,32 @@ local_model = "llama3.2"
 [dictation]
 # Dictée vocale locale (parole -> texte). Aucun moteur n'est fourni :
 # installez whisper.cpp, vosk ou openai-whisper (avec votre accord).
-seconds = 8
+# Aucune durée n'est imposée à la parole : l'écoute s'arrête au silence.
+# Silence (secondes) qui termine la dictée.
+silence_seconds = 1.2
+# Délai (secondes) sans aucune parole avant d'abandonner.
+start_timeout_seconds = 8
+# Plafond de sécurité en secondes (0 = aucune limite, arrêt au silence seulement ;
+# un garde-fou interne de 10 minutes subsiste).
+max_seconds = 0
+# Seuil de parole (RMS 16 bits) ; 0 = calibré sur le bruit ambiant.
+silence_threshold = 0
 # Chemins des modèles locaux.
-whisper_model = "~/modeles/ggml-fr-base.bin"
-vosk_model = "~/modeles/vosk-fr"
+whisper_model = "~/.local/share/linux-guardian/models/ggml-fr-base.bin"
+vosk_model = "~/.local/share/linux-guardian/models/vosk-model-small-fr-0.22"
+# Interpréteur utilisé pour les moteurs Python (vider = environnement de l'application).
+python = ""
 openai_whisper_model = "base"
 # Envoyer automatiquement la transcription à l'assistant IA.
 then_ask = false
+# Écrire la transcription dans le champ actif (AT-SPI, comme Windows + H).
+type_into_field = true
+# Afficher une notification discrète après la dictée.
+notify = true
+# Majuscule initiale et point final automatiques.
+punctuate = true
+# Bulle d'état : fenêtre flottante XWayland (visible même en « Ne pas déranger »).
+bubble = true
 
 [voice]
 # Annonces vocales des alertes (speech-dispatcher, déjà présent sur Zorin OS).

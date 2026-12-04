@@ -13,6 +13,23 @@ from ..monitoring.engine import Snapshot
 SEVERITY_RANK = {"info": 0, "warning": 1, "critical": 2}
 
 
+def _swap_top_consumer() -> str:
+    """Complète une alerte swap avec l'application qui en détient le plus.
+
+    Lecture de `/proc`, mise en cache 10 s : jamais d'échec bloquant pour la
+    surveillance, la phrase est simplement omise.
+    """
+    try:
+        from ..swap import consumers
+
+        top = consumers(limit=1)
+    except Exception:  # pragma: no cover - /proc indisponible
+        return ""
+    if not top:
+        return ""
+    return f" « {top[0].name} » en détient {top[0].swap_mb:.0f} Mio."
+
+
 @dataclass
 class Alert:
     category: str
@@ -171,6 +188,7 @@ class RuleEngine:
         io_critical = self.config.threshold("swap", "io_critical_kbs", 16384)
         alerts: list[Alert] = []
         total_io = memory.swap_in_kbs + memory.swap_out_kbs
+        occupant = _swap_top_consumer() if memory.swap_percent >= warn else ""
 
         if memory.swap_percent >= critical:
             alerts.append(
@@ -179,13 +197,14 @@ class RuleEngine:
                     severity="critical",
                     message=(
                         f"Swap saturée : {memory.swap_used_mb:.0f} / {memory.swap_total_mb:.0f} Mio "
-                        f"({memory.swap_percent:.0f} %)."
+                        f"({memory.swap_percent:.0f} %).{occupant}"
                     ),
                     resource="swap",
                     values=memory.as_dict(),
                     recommendation=(
                         "Saturation du swap : les accès deviennent très lents et peuvent figer la session. "
-                        "Fermer des applications, ou envisager un zram / un swap plus grand (avec accord)."
+                        "Vider le swap n'aide pas (il faut de la RAM libre) : « linux-guardian swap » "
+                        "montre qui l'occupe, et zram est le remède durable (avec votre accord)."
                     ),
                 )
             )
@@ -196,11 +215,14 @@ class RuleEngine:
                     severity="warning",
                     message=(
                         f"Swap très utilisée : {memory.swap_used_mb:.0f} Mio sur "
-                        f"{memory.swap_total_mb:.0f} Mio ({memory.swap_percent:.0f} %)."
+                        f"{memory.swap_total_mb:.0f} Mio ({memory.swap_percent:.0f} %).{occupant}"
                     ),
                     resource="swap",
                     values=memory.as_dict(),
-                    recommendation="Surveiller : la mémoire vive est insuffisante pour la charge actuelle.",
+                    recommendation=(
+                        "La mémoire vive est insuffisante pour la charge actuelle. "
+                        "« linux-guardian swap » identifie l'application responsable."
+                    ),
                 )
             )
 

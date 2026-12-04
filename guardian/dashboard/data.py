@@ -31,6 +31,7 @@ class DashboardData:
     displays: dict[str, Any]
     apps: list[dict[str, Any]]
     alerts: list[dict[str, Any]]
+    processes: list[dict[str, Any]] = field(default_factory=list)
     history: list[dict[str, Any]] = field(default_factory=list)
     corrections_enabled: bool = True
     dry_run: bool = False
@@ -123,6 +124,7 @@ def fetch_live() -> DashboardData:
         disk=snapshot.disk.as_dict(),
         displays=snapshot.displays.as_dict(),
         apps=[group.as_dict() for group in snapshot.groups],
+        processes=[process.as_dict() for process in snapshot.processes],
         alerts=[alert.as_dict() for alert in alerts],
         history=engine.history[-120:],
         corrections_enabled=config.corrections_allowed,
@@ -151,6 +153,7 @@ def fetch() -> DashboardData:
             disk=snapshot.get("disk", {}),
             displays=snapshot.get("displays", {}),
             apps=snapshot.get("apps", []),
+            processes=snapshot.get("top_processes", []),
             alerts=list(state.get("alerts", [])),
             history=history,
             corrections_enabled=bool(state.get("corrections_enabled", True)),

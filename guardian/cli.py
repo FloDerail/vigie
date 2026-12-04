@@ -395,17 +395,152 @@ def cmd_free(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_swap(args: argparse.Namespace) -> int:
+    """Diagnostic du swap : qui l'occupe, faut-il le vider, que faire durablement."""
+    from .swap import advice, consumers, drain, plan_drain, read_status
+
+    status = read_status()
+    print("Swap :")
+    print(
+        f"  occupation      {human_mb(status.used_mb)} sur {human_mb(status.total_mb)} "
+        f"({status.percent:.0f} %)"
+    )
+    print(f"  RAM disponible  {human_mb(status.ram_available_mb)} sur {human_mb(status.ram_total_mb)}")
+    print(f"  swappiness      {status.swappiness}")
+    for device in status.devices:
+        kind = "zram (compressé)" if device.zram else device.kind
+        print(
+            f"  appareil        {device.filename} — {kind}, "
+            f"{human_mb(device.used_mb)} sur {human_mb(device.size_mb)}"
+        )
+
+    top = consumers(limit=int(args.consumers or 8))
+    if top:
+        print("\nApplications dont les pages sont dans le swap :")
+        for consumer in top:
+            print(f"  {consumer.swap_mb:8.0f} Mio  {consumer.name} ({consumer.pids} processus)")
+    else:
+        print("\nAucune application ne détient de pages dans le swap actuellement.")
+
+    plan = plan_drain(status)
+    print("\nVidage du swap :")
+    verdict = "possible" if plan.allowed else "refusé"
+    print(f"  {verdict} — {plan.reason}")
+    for command_parts in plan.commands:
+        print(f"  commande        {' '.join(command_parts)}")
+    print("  rappel          vider le swap ne rend pas la mémoire : il faut ensuite de la RAM libre")
+
+    if args.drain:
+        result = drain(plan, confirmed=bool(args.yes), dry_run=not args.yes)
+        print(f"\nRésultat : {result.detail}")
+        if not result.dry_run and result.ok:
+            print(f"  swap {result.before_percent:.0f} % → {result.after_percent:.0f} %")
+
+    if args.advice or args.drain or not args.quiet:
+        print("\nQue faire durablement :")
+        for line in advice(status, top):
+            print(f"  · {line}")
+    return 0 if (not args.drain or plan.allowed) else 1
+
+
+def cmd_settings(args: argparse.Namespace) -> int:
+    """Affiche ou modifie les réglages (voix, dictée, seuils, protection, IA)."""
+    from . import settings as settings_mod
+
+    config = load_config()
+
+    if args.json:
+        print(json.dumps(settings_mod.current(config), indent=2, ensure_ascii=False))
+        return 0
+
+    if not args.set:
+        for line in settings_mod.describe(config):
+            print(line.rstrip())
+        print("Modifier : linux-guardian settings --set voice.enabled=true")
+        return 0
+
+    values, errors = settings_mod.parse_assignments(args.set)
+    if errors:
+        for error in errors:
+            print(error)
+        return 2
+    modified, problems, path = settings_mod.apply(values, config)
+    if problems:
+        print("Réglages refusés (aucune modification) :")
+        for problem in problems:
+            print(f"  · {problem}")
+        return 2
+    if not modified:
+        print("Aucun changement : les valeurs demandées sont déjà en place.")
+        return 0
+
+    print(f"Enregistré dans {path} :")
+    for key, (before, after) in modified.items():
+        print(f"  · {settings_mod.BY_KEY[key].label} : {before} → {after}")
+
+    if args.restart:
+        ok, detail = settings_mod.restart_daemon()
+        print(("Service : " if ok else "Service (échec) : ") + detail)
+    else:
+        print("Le service relit sa configuration au redémarrage : linux-guardian settings --restart")
+    return 0
+
+
+def cmd_shortcut(args: argparse.Namespace) -> int:
+    """Gère le raccourci clavier de dictée (comme Windows + H)."""
+    from . import shortcuts
+
+    if args.remove:
+        ok, detail = shortcuts.remove()
+        print(detail)
+        return 0 if ok else 1
+    if args.status or not args.install:
+        current = shortcuts.state()
+        print(f"Raccourci installé : {'oui' if current.installed else 'non'}")
+        if current.installed:
+            print(f"  combinaison : {current.binding}")
+            print(f"  commande    : {current.command}")
+            print(f"  action      : {current.name}")
+        print(f"\nPour installer : linux-guardian shortcut --install --binding \"{args.binding}\"")
+        return 0
+
+    ok, detail = shortcuts.install(binding=args.binding)
+    print(detail)
+    if ok:
+        print(f"Appuyez sur {args.binding} pour dicter : le texte s'écrit dans le champ actif.")
+        print("Désactivation : linux-guardian shortcut --remove")
+    return 0 if ok else 1
+
+
 def cmd_dictate(args: argparse.Namespace) -> int:
     """Dictée vocale locale (parole → texte), sans envoi audio sur Internet."""
     from .config import load_config as _load
     from .dictation import describe_state, dictate
     from .notifications import build_speaker
+    from .util import run as _run
 
     config = _load()
     state = describe_state(config)
+
+    if args.target:
+        from .typing import environment_ok, find_target
+
+        target, _node = find_target()
+        print(f"Fenêtre active : {target.window or '—'}")
+        print(f"Champ ciblé    : {target.label}")
+        print(f"Détail         : {target.detail}")
+        ready, detail = environment_ok()
+        print(f"Écriture directe : {'oui' if ready else 'non'} — {detail}")
+        return 0 if target.found else 1
+
     if args.state:
+        from .hud import describe as describe_hud
+
         print(f"Capture micro : {state['capture'] or 'aucune'}")
         print(f"Moteurs       : {', '.join(state['engines']) or 'aucun'}")
+        print(f"Arrêt         : au silence ({float(config.get('dictation.silence_seconds', 1.2)):g} s)")
+        print(f"Plafond       : {float(config.get('dictation.max_seconds', 120) or 0):.0f} s (0 = illimité)")
+        print(f"Bulle         : {describe_hud(config)['mode']}")
         print(f"Prêt          : {'oui' if state['ready'] else 'non'}")
         if state["hint"]:
             print()
@@ -416,15 +551,34 @@ def cmd_dictate(args: argparse.Namespace) -> int:
         print(state["hint"])
         return 1
 
-    seconds = float(args.seconds or config.get("dictation.seconds", 8))
-    print(f"Parlez maintenant… ({seconds:.0f} s)")
-    result = dictate(seconds=seconds, config=config, engine_name=args.engine or "")
+    silence = float(config.get("dictation.silence_seconds", 1.2) or 1.2)
+    limit = float(args.seconds) if args.seconds is not None else float(config.get("dictation.max_seconds", 0) or 0)
+    ceiling = f", plafond {limit:.0f} s" if limit > 0 else ""
+    print(f"Parlez maintenant… (arrêt après {silence:g} s de silence{ceiling})")
+    result = dictate(seconds=args.seconds, config=config, engine_name=args.engine or "")
     if not result.ok:
         print(f"Échec ({result.engine}) : {result.detail}")
         return 1
 
     print(f"\nTranscription ({result.engine}, {result.seconds:.1f} s) :")
     print(f"  {result.text}")
+
+    write_into_field = args.type or bool(config.get("dictation.type_into_field", True))
+    if write_into_field:
+        from .typing import insert_text
+
+        ok, detail = insert_text(result.text)
+        print(f"Écriture dans le champ actif : {detail}")
+        if not ok:
+            print("Le texte reste affiché ici ; vous pouvez le copier manuellement.")
+
+    if args.notify or bool(config.get("dictation.notify", True)):
+        body = result.text[:180] if not write_into_field else "Texte inséré dans le champ actif."
+        _run(
+            ["notify-send", "--app-name", "Linux Guardian", "--urgency", "low",
+             "--icon", "audio-input-microphone-symbolic", "Dictée", body],
+            timeout=5,
+        )
 
     answer = ""
     if args.ask or bool(config.get("dictation.then_ask", False)):
@@ -652,15 +806,36 @@ def build_parser() -> argparse.ArgumentParser:
     updates = subparsers.add_parser("updates", help="mises à jour disponibles (lecture seule)")
     updates.add_argument("--json", action="store_true")
 
+    swap = subparsers.add_parser("swap", help="diagnostic du swap et vidage prudent (simulation par défaut)")
+    swap.add_argument("--consumers", type=int, default=8, help="nombre d'applications affichées")
+    swap.add_argument("--drain", action="store_true", help="préparer le vidage du swap")
+    swap.add_argument("--yes", action="store_true", help="exécuter réellement le vidage (root requis)")
+    swap.add_argument("--advice", action="store_true", help="afficher seulement les conseils durables")
+    swap.add_argument("--quiet", action="store_true", help="masquer les conseils")
     free = subparsers.add_parser("free", help="libérer ce qui peut l'être et lire la mémoire réelle")
     free.add_argument("--dry-run", action="store_true")
 
     dictate = subparsers.add_parser("dictate", help="dictée vocale locale (parole → texte)")
-    dictate.add_argument("--seconds", type=float, default=None)
+    dictate.add_argument("--seconds", type=float, default=None, help="plafond en secondes (0 = illimité)")
     dictate.add_argument("--engine", default=None, help="whisper.cpp, openai-whisper ou vosk")
     dictate.add_argument("--ask", action="store_true", help="envoyer la transcription à l'assistant IA")
     dictate.add_argument("--speak", action="store_true", help="prononcer la réponse")
     dictate.add_argument("--state", action="store_true", help="afficher l'état de la dictée")
+    dictate.add_argument(
+        "--type", action="store_true", help="écrire la transcription dans le champ actif (AT-SPI)"
+    )
+    dictate.add_argument("--notify", action="store_true", help="afficher une notification après la dictée")
+    dictate.add_argument("--target", action="store_true", help="afficher le champ qui recevrait le texte")
+
+    settings_parser = subparsers.add_parser("settings", help="réglages : voix, dictée, seuils, protection, IA")
+    settings_parser.add_argument("--set", nargs="+", metavar="clé=valeur", help="modifier des réglages")
+    settings_parser.add_argument("--json", action="store_true", help="sortie JSON des valeurs actuelles")
+    settings_parser.add_argument("--restart", action="store_true", help="redémarrer le service après modification")
+    shortcut = subparsers.add_parser("shortcut", help="raccourci clavier de dictée (Super+T)")
+    shortcut.add_argument("--install", action="store_true", help="installer le raccourci")
+    shortcut.add_argument("--remove", action="store_true", help="retirer le raccourci")
+    shortcut.add_argument("--status", action="store_true", help="afficher l'état du raccourci")
+    shortcut.add_argument("--binding", default="<Super>t", help='combinaison, par défaut "<Super>t"')
 
     subparsers.add_parser("ai-providers", help="assistants IA disponibles en ligne de commande")
     ask_parser = subparsers.add_parser("ask", help="faire analyser le diagnostic par un assistant IA")
@@ -716,7 +891,10 @@ COMMANDS = {
     "kill": cmd_kill,
     "updates": cmd_updates,
     "free": cmd_free,
+    "swap": cmd_swap,
     "dictate": cmd_dictate,
+    "shortcut": cmd_shortcut,
+    "settings": cmd_settings,
     "ai-providers": cmd_ai_providers,
     "ask": cmd_ask,
     "voice-test": cmd_voice_test,

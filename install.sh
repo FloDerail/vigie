@@ -21,16 +21,25 @@ SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
 DRY_RUN=0
 NO_SERVICE=0
 NO_DOCK=0
+NO_SHORTCUT=0
+NO_ZRAM=0
+WITH_ZRAM=0
 for argument in "$@"; do
   case "$argument" in
     --dry-run) DRY_RUN=1 ;;
     --no-service) NO_SERVICE=1 ;;
     --no-dock) NO_DOCK=1 ;;
+    --no-shortcut) NO_SHORTCUT=1 ;;
+    --with-zram) WITH_ZRAM=1 ;;
+    --no-zram) NO_ZRAM=1 ;;
     -h|--help)
-      echo "Usage : ./install.sh [--dry-run] [--no-service] [--no-dock]"
+      echo "Usage : ./install.sh [--dry-run] [--no-service] [--no-dock] [--with-zram|--no-zram]"
       echo "  --dry-run      affiche les actions sans rien modifier"
       echo "  --no-service   n'installe pas le service systemd utilisateur"
       echo "  --no-dock      n'épingle pas l'icône dans la barre des tâches GNOME"
+      echo "  --no-shortcut  n'enregistre pas le raccourci de dictée (Super+T)"
+      echo "  --with-zram    installe zram (swap compressé en RAM) sans poser la question"
+      echo "  --no-zram      ne propose pas zram"
       exit 0 ;;
     *) echo "Option inconnue : $argument" >&2; exit 2 ;;
   esac
@@ -184,6 +193,51 @@ else
   fi
 fi
 
+# --- 6 bis. raccourci de dictée -------------------------------------------
+echo
+if [ "$NO_SHORTCUT" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
+  echo "==> Raccourci de dictée (Super+T)"
+  "$PROJECT_DIR/bin/linux-guardian" shortcut --install 2>/dev/null | sed 's/^/    /' || true
+else
+  echo "==> Raccourci de dictée : ignoré"
+fi
+
+# --- 6 ter. zram : proposé, jamais imposé ---------------------------------
+echo
+ZRAM_SETUP="$PROJECT_DIR/scripts/setup-zram.sh"
+if [ "$NO_ZRAM" -eq 1 ]; then
+  echo "==> zram : ignoré (--no-zram)"
+elif [ ! -f "$ZRAM_SETUP" ]; then
+  echo "==> zram : script absent, étape ignorée"
+elif [ -e /dev/zram0 ]; then
+  echo "==> zram : déjà actif (/dev/zram0) — rien à faire"
+elif [ "$DRY_RUN" -eq 1 ]; then
+  echo "==> zram : option disponible (swap compressé en RAM)"
+  echo "    [simulation] sudo bash $ZRAM_SETUP"
+else
+  echo "==> zram (optionnel, réversible) : swap compressé en RAM, aucune écriture SSD"
+  echo "    Utile quand la mémoire vive est juste : la pression mémoire ne sature plus le disque."
+  answer="n"
+  if [ "$WITH_ZRAM" -eq 1 ]; then
+    answer="o"
+  elif [ -t 0 ] && [ -t 1 ]; then
+    read -r -p "    Installer zram maintenant ? (mot de passe administrateur) [o/N] " answer || answer="n"
+  fi
+  case "$answer" in
+    o|O|y|Y)
+      if command -v pkexec >/dev/null 2>&1; then
+        pkexec bash "$ZRAM_SETUP" || echo "    ⚠️  zram non installé (annulé ou échec)" >&2
+      else
+        sudo bash "$ZRAM_SETUP" || echo "    ⚠️  zram non installé (annulé ou échec)" >&2
+      fi
+      ;;
+    *)
+      echo "    ignoré — installation possible plus tard :"
+      echo "      sudo bash $ZRAM_SETUP        (retour en arrière : --revert)"
+      ;;
+  esac
+fi
+
 # --- 7. vérification -------------------------------------------------------
 echo
 echo "==> Vérification de l'installation"
@@ -199,4 +253,5 @@ echo "    Tableau de bord : linux-guardian dashboard   (ou menu Applications →
 echo "    État            : linux-guardian status"
 echo "    Simulation      : linux-guardian simulate"
 echo "    Rapport         : linux-guardian report --format html --open"
+echo "    Réglages        : linux-guardian settings   (ou menu ⋮ → Préférences…)"
 echo "    Désinstallation : $PROJECT_DIR/uninstall.sh"

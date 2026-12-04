@@ -91,6 +91,10 @@ def _process(pid: int) -> psutil.Process | None:
 
 def can_terminate(pid: int, app: str = "") -> tuple[bool, str]:
     """Vérifie qu'un arrêt est autorisé. Renvoie (autorisé, motif)."""
+    # Les règles de politique passent avant l'existence du processus : une
+    # application protégée reste refusée même si le PID a changé.
+    if app and app in PROTECTED_APPS:
+        return False, f"{app} est protégée par la charte (aucun arrêt autorisé)"
     if pid <= 1:
         return False, "PID 1 ou invalide : processus vital du système"
     if pid == os.getpid():
@@ -98,8 +102,6 @@ def can_terminate(pid: int, app: str = "") -> tuple[bool, str]:
     process = _process(pid)
     if process is None:
         return False, "processus introuvable (déjà terminé ?)"
-    if app and app in PROTECTED_APPS:
-        return False, f"{app} est protégée par la charte (aucun arrêt autorisé)"
 
     try:
         name = (process.name() or "").lower()

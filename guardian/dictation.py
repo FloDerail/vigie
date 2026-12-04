@@ -12,9 +12,14 @@ temporaire de l'application et il est effacé après transcription.
 from __future__ import annotations
 
 import shutil
+import struct
+import subprocess
+import sys
 import time
+import wave
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 from . import paths
 from .util import run
@@ -54,14 +59,13 @@ class Engine:
     module: str = ""
     note: str = ""
 
-    def available(self) -> bool:
+    def available(self, python: str = "") -> bool:
+        """Un moteur Python peut vivre dans l'environnement isolé de l'application."""
         if self.kind == "cli":
             return any(shutil.which(binary) for binary in self.binaries)
-        try:
-            __import__(self.module)
-            return True
-        except (ImportError, ValueError):
-            return False
+        interpreter = python or sys.executable
+        result = run([interpreter, "-c", f"import {self.module}"], timeout=20)
+        return result.returncode == 0
 
     def binary(self) -> str | None:
         for candidate in self.binaries:
@@ -98,8 +102,9 @@ ENGINES: tuple[Engine, ...] = (
 
 #: Outils de capture audio présents sur Zorin OS.
 CAPTURE_BACKENDS: tuple[tuple[str, str], ...] = (
-    ("pw-record", "PipeWire"),
+    # ALSA est prioritaire : `arecord -d` finalise correctement l'en-tête WAV.
     ("arecord", "ALSA"),
+    ("pw-record", "PipeWire"),
     ("parec", "PulseAudio"),
 )
 
@@ -121,8 +126,8 @@ def detect_capture() -> str | None:
     return None
 
 
-def detect_engines() -> list[Engine]:
-    return [engine for engine in ENGINES if engine.available()]
+def detect_engines(python: str = "") -> list[Engine]:
+    return [engine for engine in ENGINES if engine.available(python)]
 
 
 def install_hint() -> str:
@@ -135,6 +140,31 @@ def install_hint() -> str:
         "  3. openai-whisper (pip) : très précis, plus lourd (~1 Gio avec PyTorch)\n"
         "Dites-moi laquelle vous préférez : je prépare l'installation (elle nécessite votre accord)."
     )
+
+
+def _repair_wav(path: Path) -> bool:
+    """Répare l'en-tête RIFF d'un WAV laissé incomplet par une interruption.
+
+    `pw-record`/`parec` écrivent un en-tête provisoire ; s'ils sont arrêtés par un
+    délai, les tailles RIFF/data restent fausses et le fichier est illisible.
+    """
+    try:
+        content = bytearray(path.read_bytes())
+    except OSError:
+        return False
+    if len(content) < 44 or content[:4] != b"RIFF" or content[8:12] != b"WAVE":
+        return False
+    data_index = content.find(b"data", 12, 64)
+    if data_index < 0:
+        return False
+    size = len(content) - data_index - 8
+    content[4:8] = (len(content) - 8).to_bytes(4, "little")
+    content[data_index + 4 : data_index + 8] = size.to_bytes(4, "little")
+    try:
+        path.write_bytes(bytes(content))
+    except OSError:
+        return False
+    return True
 
 
 def record(seconds: float = 8.0, path: Path | None = None, device: str = "") -> tuple[Path | None, str]:
@@ -169,10 +199,174 @@ def record(seconds: float = 8.0, path: Path | None = None, device: str = "") -> 
     # Code 124 = interrompu par le délai, comportement attendu pour ces outils.
     if result.returncode not in (0, 124) or not target.exists():
         return None, (result.stderr or "capture audio impossible").strip()[:200]
+    _repair_wav(target)
     return target, f"enregistré avec {backend} ({duration} s)"
 
 
-def transcribe(audio: Path, engine: Engine, model: str = "") -> tuple[str, str]:
+#: Format de capture en continu : 16 kHz, mono, 16 bits signé.
+SAMPLE_RATE = 16000
+SAMPLE_WIDTH = 2
+FRAME_SECONDS = 0.1
+FRAME_BYTES = int(SAMPLE_RATE * FRAME_SECONDS) * SAMPLE_WIDTH
+#: Plafond absolu : jamais d'écoute sans fin, même avec `max_seconds = 0`.
+HARD_MAX_SECONDS = 600.0
+#: En dessous, on considère le micro muet (échelle 16 bits).
+MIN_SPEECH_THRESHOLD = 220.0
+
+
+def _rms(frame: bytes) -> float:
+    """Niveau efficace d'une trame PCM 16 bits signé petit-boutiste."""
+    count = len(frame) // SAMPLE_WIDTH
+    if not count:
+        return 0.0
+    samples = struct.unpack(f"<{count}h", frame[: count * SAMPLE_WIDTH])
+    return (sum(sample * sample for sample in samples) / count) ** 0.5
+
+
+def _capture_command(backend: str, device: str = "") -> list[str]:
+    """Capture continue en PCM brut sur la sortie standard (jamais de shell)."""
+    if backend == "arecord":
+        command = ["arecord", "-q", "-t", "raw", "-f", "S16_LE", "-r", str(SAMPLE_RATE), "-c", "1"]
+        if device:
+            command[1:1] = ["-D", device]
+        return command
+    if backend == "pw-record":
+        return ["pw-record", "--rate", str(SAMPLE_RATE), "--channels", "1", "--format", "s16", "--raw", "-"]
+    return ["parec", f"--rate={SAMPLE_RATE}", "--channels=1", "--format=s16le", "--raw"]
+
+
+def _stop_process(process: subprocess.Popen) -> None:
+    """Arrête la capture : termine poliment, puis force si nécessaire."""
+    if process.poll() is not None:
+        return
+    process.terminate()
+    try:
+        process.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        try:
+            process.wait(timeout=3)
+        except subprocess.TimeoutExpired:  # pragma: no cover - noyau bloqué
+            pass
+
+
+def record_until_silence(
+    path: Path | None = None,
+    silence_seconds: float = 1.2,
+    start_timeout: float = 8.0,
+    max_seconds: float = 120.0,
+    threshold: float = 0.0,
+    device: str = "",
+    on_tick: Callable[[float, bool], None] | None = None,
+    stream=None,
+) -> tuple[Path | None, str, float]:
+    """Enregistre tant qu'on parle et s'arrête au silence.
+
+    Aucune durée n'est imposée à la parole : la capture s'arrête dès que
+    `silence_seconds` secondes de silence suivent une prise de parole. Elle
+    s'arrête aussi après `start_timeout` si rien n'est dit, et au plus tard après
+    `max_seconds` (plafond de sécurité, `0` = plafond absolu `HARD_MAX_SECONDS`).
+    Le seuil de parole est calibré sur le bruit ambiant des 5 premières trames
+    quand `threshold` vaut 0.
+
+    `stream` permet d'injecter un flux déjà ouvert (tests) au lieu de lancer
+    la capture système.
+    """
+    paths.ensure_dirs()
+    target = path or (paths.tmp_dir() / f"dictee-{int(time.time())}.wav")
+    process: subprocess.Popen | None = None
+
+    if stream is None:
+        backend = detect_capture()
+        if backend is None:
+            return None, "aucun outil de capture audio (arecord, pw-record, parec)", 0.0
+        try:
+            process = subprocess.Popen(  # noqa: S603 - commande constante, sans shell
+                _capture_command(backend, device),
+                stdout=subprocess.PIPE,
+                stderr=subprocess.DEVNULL,
+                bufsize=0,
+            )
+        except OSError as error:
+            return None, f"capture audio impossible : {error}", 0.0
+        stream = process.stdout
+
+    ceiling = float(max_seconds) if max_seconds and max_seconds > 0 else HARD_MAX_SECONDS
+    ceiling_frames = max(1, int(min(ceiling, HARD_MAX_SECONDS) / FRAME_SECONDS))
+    silence_frames = max(1, int(round(silence_seconds / FRAME_SECONDS)))
+    start_frames = max(1, int(round(start_timeout / FRAME_SECONDS)))
+    threshold_value = max(MIN_SPEECH_THRESHOLD, float(threshold or 0.0))
+    fixed_threshold = bool(threshold and threshold > 0)
+
+    frames: list[bytes] = []
+    ambient: list[float] = []
+    buffer = bytearray()
+    last_speech = -1
+    speech_frames = 0
+    detail = "silence détecté"
+
+    try:
+        while len(frames) < ceiling_frames:
+            chunk = stream.read(FRAME_BYTES)
+            if not chunk:
+                detail = "micro interrompu" if frames else "aucune donnée audio capturée"
+                break
+            buffer.extend(chunk)
+            if len(buffer) < FRAME_BYTES:
+                continue
+            frame = bytes(buffer[:FRAME_BYTES])
+            del buffer[:FRAME_BYTES]
+            frames.append(frame)
+            level = _rms(frame)
+
+            if len(ambient) < 5:
+                ambient.append(level)
+                if len(ambient) == 5 and not fixed_threshold:
+                    # Plafonné : si l'on parle dès la première seconde, le seuil ne
+                    # doit pas devenir inatteignable.
+                    threshold_value = max(MIN_SPEECH_THRESHOLD, min(sorted(ambient)[2] * 3.0, 3000.0))
+
+            if level >= threshold_value:
+                speech_frames += 1
+                last_speech = len(frames) - 1
+
+            if on_tick is not None and len(frames) % 5 == 0:
+                on_tick(len(frames) * FRAME_SECONDS, speech_frames > 0)
+
+            if speech_frames >= 3 and len(frames) - 1 - last_speech >= silence_frames:
+                detail = "silence détecté"
+                break
+            if speech_frames == 0 and len(frames) >= start_frames:
+                detail = "aucune parole détectée"
+                break
+        else:  # pragma: no cover - atteint seulement si le plafond est bref
+            detail = "plafond d'enregistrement atteint"
+    finally:
+        if process is not None:
+            _stop_process(process)
+
+    if speech_frames == 0:
+        detail = "aucune parole détectée"
+    elif len(frames) >= ceiling_frames:
+        detail = "plafond d'enregistrement atteint"
+
+    keep_until = len(frames)
+    if last_speech >= 0:
+        # On garde un demi-silence final : utile pour les derniers phonèmes.
+        keep_until = min(len(frames), last_speech + max(2, silence_frames // 2))
+    pcm = b"".join(frames[:keep_until])
+    if not pcm:
+        return None, detail, 0.0
+
+    with wave.open(str(target), "wb") as output:
+        output.setnchannels(1)
+        output.setsampwidth(SAMPLE_WIDTH)
+        output.setframerate(SAMPLE_RATE)
+        output.writeframes(pcm)
+    return target, detail, round(keep_until * FRAME_SECONDS, 2)
+
+
+def transcribe(audio: Path, engine: Engine, model: str = "", python: str = "") -> tuple[str, str]:
     """Transcrit un fichier audio avec le moteur choisi."""
     if not audio.exists():
         return "", "fichier audio introuvable"
@@ -218,22 +412,44 @@ def transcribe(audio: Path, engine: Engine, model: str = "") -> tuple[str, str]:
     if engine.name == "vosk":
         if not model or not Path(model).expanduser().exists():
             return "", "modèle Vosk absent (configuration : dictation.vosk_model)"
-        result = run(["python3", "-c", VOSK_SCRIPT, str(Path(model).expanduser()), str(audio)], timeout=300)
+        interpreter = python or sys.executable
+        result = run(
+            [interpreter, "-c", VOSK_SCRIPT, str(Path(model).expanduser()), str(audio)], timeout=300
+        )
         text = (result.stdout or "").strip()
         return (text, "") if result.returncode == 0 else ("", (result.stderr or "").strip()[:200])
 
     return "", f"moteur inconnu : {engine.name}"
 
 
+def clean_transcript(text: str, punctuate: bool = True) -> str:
+    """Remet une majuscule initiale et un point final, sans rien inventer d'autre."""
+    cleaned = " ".join(text.split()).strip()
+    if not cleaned:
+        return ""
+    if punctuate:
+        cleaned = cleaned[0].upper() + cleaned[1:]
+        if cleaned[-1] not in ".!?…":
+            cleaned += "."
+    return cleaned
+
+
 def dictate(
-    seconds: float = 8.0,
+    seconds: float | None = None,
     config=None,
     engine_name: str = "",
     model: str = "",
     keep_audio: bool = False,
 ) -> DictationResult:
-    """Enregistre puis transcrit ; le fichier audio est effacé ensuite."""
-    engines = detect_engines()
+    """Écoute jusqu'au silence, transcrit, puis efface l'audio.
+
+    `seconds` n'impose plus une durée de parole : c'est le plafond de sécurité
+    (`0` = illimité, l'écoute s'arrête uniquement au silence).
+    """
+    interpreter = str(config.get("dictation.python", "")) if config is not None else ""
+    if not interpreter:
+        interpreter = venv_python() or sys.executable
+    engines = detect_engines(interpreter)
     if not engines:
         return DictationResult(False, detail=install_hint())
 
@@ -242,38 +458,126 @@ def dictate(
         return DictationResult(False, engine=engine_name, detail=f"moteur indisponible : {engine_name}")
 
     if not model and config is not None:
-        model = str(config.get(f"dictation.{engine.name.replace('.', '_').replace('-', '_')}_model", ""))
+        keys = {
+            "vosk": "dictation.vosk_model",
+            "openai-whisper": "dictation.openai_whisper_model",
+            "whisper.cpp": "dictation.whisper_model",
+        }
+        model = str(config.get(keys.get(engine.name, ""), ""))
+    if model:
+        model = str(Path(str(model)).expanduser())
+
+    def setting(key: str, default):
+        """Réglage `dictation.<clé>`, avec repli si la configuration est muette."""
+        if config is None:
+            return default
+        value = config.get(f"dictation.{key}", default)
+        return default if value is None else value
+
+    limit = float(seconds) if seconds is not None else float(setting("max_seconds", 0) or 0)
+    silence = float(setting("silence_seconds", 1.2) or 1.2)
+    start_timeout = float(setting("start_timeout_seconds", 8) or 8)
+    threshold = float(setting("silence_threshold", 0) or 0)
+
+    from .hud import build_hud
+
+    hud = build_hud(config)
+    bubble = hud.show(
+        "Dictée en cours",
+        "Parlez — je m'arrête quand vous vous taisez",
+        timeout_ms=12000,
+    )
+
+    progress: dict[str, object] = {"elapsed": 0.0, "speech": False, "done": False}
+
+    def tick(elapsed: float, speech: bool) -> None:
+        progress["elapsed"] = elapsed
+        progress["speech"] = speech
+
+    def ticker() -> None:
+        """Rafraîchit la bulle pendant l'écoute (même bulle, jamais de doublon)."""
+        last = -1
+        while not progress["done"]:
+            time.sleep(0.4)
+            if progress["done"]:
+                return
+            whole = int(float(progress["elapsed"]))
+            if whole == last:
+                continue
+            last = whole
+            if progress["speech"]:
+                bubble.update(f"J'écoute… {whole} s — silence = fin")
+            else:
+                bubble.update(f"Parlez maintenant… {whole} s")
+
+    import threading
+
+    watcher = threading.Thread(target=ticker, daemon=True)
+    watcher.start()
 
     started = time.monotonic()
-    audio, detail = record(seconds)
+    audio, detail, audio_seconds = record_until_silence(
+        silence_seconds=silence,
+        start_timeout=start_timeout,
+        max_seconds=limit,
+        threshold=threshold,
+        on_tick=tick,
+    )
+    progress["done"] = True
     if audio is None:
+        bubble.update("Micro indisponible", timeout_ms=5000)
         return DictationResult(False, engine=engine.name, detail=detail)
+    if audio_seconds < 0.3:
+        bubble.update("Aucune parole reconnue", timeout_ms=5000)
+        if not keep_audio:
+            audio.unlink(missing_ok=True)
+        return DictationResult(False, engine=engine.name, detail=detail, audio_seconds=audio_seconds)
 
+    bubble.update("Transcription en cours…", timeout_ms=15000)
     try:
-        text, error = transcribe(audio, engine, model)
+        text, error = transcribe(audio, engine, model, python=interpreter)
     finally:
         if not keep_audio:
             audio.unlink(missing_ok=True)
     duration = time.monotonic() - started
     if error:
-        return DictationResult(False, engine=engine.name, detail=error, seconds=duration, audio_seconds=seconds)
+        bubble.update("La transcription a échoué", timeout_ms=6000)
+        return DictationResult(False, engine=engine.name, detail=error, seconds=duration, audio_seconds=audio_seconds)
     if not text:
+        bubble.update("Aucune parole reconnue", timeout_ms=5000)
         return DictationResult(
             False,
             engine=engine.name,
             detail="aucune parole reconnue",
             seconds=duration,
-            audio_seconds=seconds,
+            audio_seconds=audio_seconds,
         )
+    punctuate = bool(setting("punctuate", True))
+    cleaned = clean_transcript(text, punctuate)
+    bubble.update(cleaned[:160], title="Dictée terminée", timeout_ms=6000)
     return DictationResult(
-        True, text=text, engine=engine.name, seconds=duration, audio_seconds=seconds, detail="transcription terminée"
+        True,
+        text=cleaned,
+        engine=engine.name,
+        seconds=duration,
+        audio_seconds=audio_seconds,
+        detail="transcription terminée",
     )
+
+
+def venv_python() -> str | None:
+    """Interpréteur de l'environnement isolé de Linux Guardian, s'il existe."""
+    candidate = paths.data_dir() / "venv" / "bin" / "python"
+    return str(candidate) if candidate.exists() else None
 
 
 def describe_state(config=None) -> dict[str, object]:
     """État de la dictée : capture, moteurs, modèles configurés."""
     capture = detect_capture()
-    engines = detect_engines()
+    interpreter = str(config.get("dictation.python", "")) if config is not None else ""
+    if not interpreter:
+        interpreter = venv_python() or sys.executable
+    engines = detect_engines(interpreter)
     models: dict[str, str] = {}
     if config is not None:
         models = {
@@ -287,6 +591,7 @@ def describe_state(config=None) -> dict[str, object]:
         "engines": [engine.name for engine in engines],
         "engine_labels": [engine.label for engine in engines],
         "models": models,
+        "python": interpreter,
         "ready": bool(capture and engines),
         "hint": "" if (capture and engines) else install_hint(),
     }

@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+build/
+dist/
+
+# Outils de développement
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Données locales du logiciel : jamais versionnées
+*.db
+*.db-journal
+*.log
+reports/
+state.json
+*.local.toml

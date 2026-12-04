@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+import wave
 from pathlib import Path
 from unittest import mock
 
@@ -571,6 +572,817 @@ class BootAuditTests(unittest.TestCase):
         self.assertTrue(crash.suspicious)
 
 
+class ProcessControlTests(unittest.TestCase):
+    """Arrêt manuel de processus : garde-fous et journalisation."""
+
+    def _spawn_sleep(self, ignore_term: bool = False):
+        import subprocess
+
+        command = ["bash", "-c", 'trap "" TERM; sleep 30'] if ignore_term else ["sleep", "30"]
+        process = subprocess.Popen(command)
+
+        def _cleanup() -> None:
+            if process.poll() is None:
+                process.kill()
+            process.wait(timeout=5)
+
+        self.addCleanup(_cleanup)
+        time.sleep(0.2)
+        return process
+
+    def test_pid_1_is_refused(self) -> None:
+        from guardian.process_control import can_terminate, terminate
+
+        allowed, reason = can_terminate(1)
+        self.assertFalse(allowed)
+        self.assertIn("vital", reason)
+        self.assertFalse(terminate(1, dry_run=True).ok)
+
+    def test_self_is_refused(self) -> None:
+        from guardian.process_control import can_terminate
+
+        allowed, reason = can_terminate(os.getpid())
+        self.assertFalse(allowed)
+        self.assertIn("lui-même", reason)
+
+    def test_protected_app_is_refused(self) -> None:
+        from guardian.process_control import can_terminate
+
+        allowed, reason = can_terminate(os.getpid() + 1, app="Drift")
+        self.assertFalse(allowed)
+        self.assertIn("charte", reason)
+
+    def test_compositor_is_protected(self) -> None:
+        from guardian import process_control
+
+        self.assertIn("gnome-shell", process_control.PROTECTED_NAMES)
+        self.assertIn("mutter", process_control.PROTECTED_NAMES)
+        self.assertIn("xorg", process_control.PROTECTED_NAMES)
+
+    def test_dry_run_sends_nothing(self) -> None:
+        from guardian.process_control import terminate
+
+        process = self._spawn_sleep()
+        result = terminate(process.pid, dry_run=True)
+        self.assertTrue(result.ok)
+        self.assertTrue(result.dry_run)
+        self.assertIn("simulation", result.detail)
+        self.assertIsNone(process.poll(), "la simulation ne doit pas arrêter le processus")
+
+    def test_terminate_stops_process(self) -> None:
+        from guardian.process_control import terminate
+
+        process = self._spawn_sleep()
+        result = terminate(process.pid, wait_seconds=5)
+        self.assertTrue(result.ok, result.detail)
+        self.assertEqual(result.signal_used, "SIGTERM")
+        process.wait(timeout=5)
+        self.assertIsNotNone(process.poll())
+
+    def test_force_uses_sigkill(self) -> None:
+        from guardian.process_control import terminate
+
+        process = self._spawn_sleep(ignore_term=True)
+        result = terminate(process.pid, force=True)
+        self.assertTrue(result.ok, result.detail)
+        self.assertEqual(result.signal_used, "SIGKILL")
+        process.wait(timeout=5)
+        self.assertIsNotNone(process.poll())
+
+    def test_unterminable_process_is_reported(self) -> None:
+        from guardian.process_control import terminate
+
+        result = terminate(999999, dry_run=True)
+        self.assertFalse(result.ok)
+        self.assertIn("introuvable", result.detail)
+
+
+class UpdatesTests(unittest.TestCase):
+    """Lecture seule des mises à jour : aucune installation."""
+
+    APT = """En train de lister… Effectuez « apt list --upgradable » pour voir les paquets qui peuvent être mis à jour.
+libnftables1/noble-updates 1.0.9-1ubuntu0.2 amd64 [pouvant être mis à jour depuis : 1.0.9-1ubuntu0.1]
+nftables/noble-updates 1.0.9-1ubuntu0.2 amd64 [pouvant être mis à jour depuis : 1.0.9-1ubuntu0.1]
+"""
+
+    def test_apt_parsing(self) -> None:
+        from guardian import updates
+
+        completed = mock.Mock(returncode=0, stdout=self.APT, stderr="")
+        with mock.patch.object(updates, "run", return_value=completed) as runner:
+            entries, error = updates.check_apt()
+        self.assertIsNone(error)
+        self.assertEqual(len(entries), 2)
+        self.assertEqual(entries[0].name, "libnftables1")
+        self.assertEqual(entries[0].current, "1.0.9-1ubuntu0.1")
+        command = runner.call_args[0][0]
+        self.assertEqual(command[:3], ["apt", "list", "--upgradable"])
+        self.assertFalse(any("install" in part or "upgrade" in part for part in command))
+
+    def test_flatpak_parsing(self) -> None:
+        from guardian import updates
+
+        completed = mock.Mock(returncode=0, stdout="org.winehq.Wine.gecko\tstable-25.08\n", stderr="")
+        with mock.patch.object(updates, "run", return_value=completed):
+            entries, error = updates.check_flatpak()
+        self.assertIsNone(error)
+        self.assertEqual(entries[0].name, "org.winehq.Wine.gecko")
+
+    def test_snap_parsing(self) -> None:
+        from guardian import updates
+
+        output = "Name  Version  Rev  Size  Publisher  Notes\ncore22  20261106  3177  77.6MB  canonical**  base\n"
+        completed = mock.Mock(returncode=0, stdout=output, stderr="")
+        with mock.patch.object(updates, "run", return_value=completed):
+            entries, error = updates.check_snap()
+        self.assertIsNone(error)
+        self.assertEqual(entries[0].name, "core22")
+        self.assertEqual(entries[0].version, "20261106")
+
+    def test_errors_are_captured_not_raised(self) -> None:
+        from guardian import updates
+
+        with mock.patch.object(updates, "run", side_effect=RuntimeError("panne")), mock.patch.object(
+            updates, "check_apt", side_effect=RuntimeError("panne")
+        ):
+            report = updates.check_updates()
+        self.assertTrue(report.errors)
+
+    def test_hints_are_never_executed(self) -> None:
+        from guardian import updates
+
+        for source in ("apt", "flatpak", "snap"):
+            hint = updates.update_hint(source)
+            self.assertTrue(hint)
+            self.assertIn(source if source != "snap" else "snap", hint)
+        self.assertEqual(updates.update_hint("inconnu"), "")
+
+    def test_counts_by_source(self) -> None:
+        from guardian.updates import UpdateEntry, UpdatesReport
+
+        report = UpdatesReport(
+            entries=[
+                UpdateEntry("apt", "a"),
+                UpdateEntry("apt", "b"),
+                UpdateEntry("flatpak", "c"),
+            ]
+        )
+        self.assertEqual(report.count, 3)
+        self.assertEqual(report.by_source(), {"apt": 2, "flatpak": 1})
+
+
+class DictationTests(unittest.TestCase):
+    """Dictée vocale : détection honnête des moteurs disponibles."""
+
+    def test_engine_detection_uses_binaries(self) -> None:
+        from guardian.dictation import ENGINES
+
+        whisper = next(engine for engine in ENGINES if engine.name == "whisper.cpp")
+        with mock.patch("guardian.dictation.shutil.which", return_value="/usr/bin/whisper-cli"):
+            self.assertTrue(whisper.available())
+        with mock.patch("guardian.dictation.shutil.which", return_value=None):
+            self.assertFalse(whisper.available())
+
+    def test_describe_state_when_nothing_installed(self) -> None:
+        from guardian import dictation
+
+        with mock.patch.object(dictation, "detect_capture", return_value="pw-record"), mock.patch.object(
+            dictation, "detect_engines", return_value=[]
+        ):
+            state = dictation.describe_state()
+        self.assertFalse(state["ready"])
+        self.assertIn("Aucun moteur", state["hint"])
+
+    def test_dictate_without_engine_explains_install(self) -> None:
+        from guardian import dictation
+
+        with mock.patch.object(dictation, "detect_engines", return_value=[]):
+            result = dictation.dictate()
+        self.assertFalse(result.ok)
+        self.assertIn("whisper.cpp", result.detail)
+
+    def test_record_without_backend_fails_cleanly(self) -> None:
+        from guardian import dictation
+
+        with mock.patch.object(dictation, "detect_capture", return_value=None):
+            audio, detail = dictation.record(1)
+        self.assertIsNone(audio)
+        self.assertIn("capture", detail)
+
+    def test_unknown_engine_is_reported(self) -> None:
+        from guardian.dictation import Engine, transcribe
+
+        audio = Path(tempfile.mkdtemp()) / "x.wav"
+        audio.write_bytes(b"RIFF")
+        text, error = transcribe(audio, Engine(name="inconnu", label="?", kind="python", module="x"))
+        self.assertEqual(text, "")
+        self.assertIn("inconnu", error)
+
+
+class SilenceRecordingTests(unittest.TestCase):
+    """Dictée sans durée imposée : l'écoute s'arrête sur le silence."""
+
+    def _stream(self, quiet: int, loud: int = 0, tail: int = 0, amplitude: int = 9000):
+        import io
+        import struct
+
+        from guardian import dictation
+
+        silence = b"\x00" * dictation.FRAME_BYTES
+        voices = struct.pack(f"<{dictation.FRAME_BYTES // 2}h", *[amplitude] * (dictation.FRAME_BYTES // 2))
+        return io.BytesIO(silence * quiet + voices * loud + silence * tail)
+
+    def test_speech_then_silence_stops(self) -> None:
+        from guardian import dictation
+
+        audio, detail, seconds = dictation.record_until_silence(
+            stream=self._stream(quiet=5, loud=5, tail=40),
+            silence_seconds=1.2,
+            start_timeout=8,
+            max_seconds=120,
+        )
+        self.assertIsNotNone(audio)
+        self.assertEqual(detail, "silence détecté")
+        # 5 trames de voix + un demi-silence final : aucune durée fixe imposée.
+        self.assertLess(seconds, 3.0)
+        with wave.open(str(audio), "rb") as opened:
+            self.assertEqual(opened.getnchannels(), 1)
+            self.assertEqual(opened.getframerate(), dictation.SAMPLE_RATE)
+            self.assertGreater(opened.getnframes(), 0)
+        audio.unlink()
+
+    def test_silence_only_gives_up(self) -> None:
+        from guardian import dictation
+
+        audio, detail, seconds = dictation.record_until_silence(
+            stream=self._stream(quiet=40), start_timeout=0.5, max_seconds=120
+        )
+        self.assertEqual(detail, "aucune parole détectée")
+        self.assertAlmostEqual(seconds, 0.5, places=1)
+        if audio is not None:
+            audio.unlink()
+
+    def test_ceiling_is_respected(self) -> None:
+        from guardian import dictation
+
+        audio, detail, seconds = dictation.record_until_silence(
+            stream=self._stream(quiet=0, loud=200, amplitude=9000),
+            threshold=500,
+            start_timeout=8,
+            max_seconds=1.0,
+        )
+        self.assertEqual(detail, "plafond d'enregistrement atteint")
+        self.assertAlmostEqual(seconds, 1.0, places=1)
+        if audio is not None:
+            audio.unlink()
+
+    def test_tick_reports_progress(self) -> None:
+        from guardian import dictation
+
+        seen: list[tuple[float, bool]] = []
+        audio, _detail, _seconds = dictation.record_until_silence(
+            stream=self._stream(quiet=5, loud=5, tail=40),
+            on_tick=lambda elapsed, speech: seen.append((elapsed, speech)),
+        )
+        self.assertTrue(seen)
+        self.assertTrue(any(speech for _elapsed, speech in seen))
+        if audio is not None:
+            audio.unlink()
+
+
+class SettingsTests(unittest.TestCase):
+    """Réglages : une seule description, écriture explicite, validation stricte."""
+
+    def _config(self):
+        from guardian.config import FALLBACK, Config
+
+        directory = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, directory, True)
+        return Config(data=_deep_merge(FALLBACK, {}), path=directory / "config.toml")
+
+    def test_every_setting_maps_to_a_real_key(self) -> None:
+        from guardian import settings
+        from guardian.config import load_config
+
+        config = load_config()
+        missing = [
+            setting.key for setting in settings.SETTINGS if config.get(setting.key, "ABSENT") == "ABSENT"
+        ]
+        self.assertEqual(missing, [], f"clés absentes de la configuration : {missing}")
+
+    def test_groups_cover_all_settings(self) -> None:
+        from guardian import settings
+
+        groups = [code for code, _label in settings.GROUPS]
+        self.assertEqual({setting.group for setting in settings.SETTINGS} - set(groups), set())
+        self.assertTrue(all(settings.for_group(code) for code in groups))
+
+    def test_apply_writes_and_can_be_reloaded(self) -> None:
+        from guardian import settings
+        from guardian.config import load_config
+
+        config = self._config()
+        modified, errors, path = settings.apply({"voice.enabled": True, "dictation.silence_seconds": 2.5}, config)
+        self.assertEqual(errors, [])
+        self.assertIsNotNone(path)
+        self.assertEqual(modified["voice.enabled"], (False, True))
+        reloaded = load_config(path)
+        self.assertTrue(reloaded.get("voice.enabled"))
+        self.assertAlmostEqual(float(reloaded.get("dictation.silence_seconds")), 2.5)
+
+    def test_out_of_range_is_clamped_without_error(self) -> None:
+        from guardian import settings
+
+        config = self._config()
+        modified, errors, _path = settings.apply({"voice.rate": 500}, config)
+        self.assertEqual(errors, [])
+        self.assertEqual(modified["voice.rate"][1], 50)
+
+    def test_unknown_key_is_refused(self) -> None:
+        from guardian import settings
+
+        config = self._config()
+        modified, errors, path = settings.apply({"voice.inconnu": True}, config)
+        self.assertEqual(modified, {})
+        self.assertIn("inconnu", errors[0])
+        self.assertIsNone(path)
+
+    def test_incoherent_thresholds_are_refused(self) -> None:
+        from guardian import settings
+
+        config = self._config()
+        _modified, errors, path = settings.apply(
+            {"thresholds.memory.warn_percent": 98, "thresholds.memory.critical_percent": 90}, config
+        )
+        self.assertTrue(errors)
+        self.assertIn("inférieur", errors[0])
+        self.assertIsNone(path)
+        self.assertFalse(config.path.exists())
+
+    def test_french_booleans_are_accepted(self) -> None:
+        from guardian import settings
+
+        config = self._config()
+        modified, errors, _path = settings.apply({"voice.enabled": "oui"}, config)
+        self.assertEqual(errors, [])
+        self.assertTrue(modified["voice.enabled"][1])
+
+    def test_no_change_writes_nothing(self) -> None:
+        from guardian import settings
+
+        config = self._config()
+        before = settings.current(config)
+        modified, errors, path = settings.apply(before, config)
+        self.assertEqual((modified, errors, path), ({}, [], None))
+        self.assertFalse(config.path.exists())
+
+    def test_restart_reports_inactive_service(self) -> None:
+        from guardian import settings
+
+        with mock.patch("guardian.settings.run", return_value=mock.Mock(returncode=1, stdout="", stderr="")):
+            ok, detail = settings.restart_daemon()
+        self.assertFalse(ok)
+        self.assertIn("non actif", detail)
+
+    def test_parse_assignments(self) -> None:
+        from guardian import settings
+
+        values, errors = settings.parse_assignments(["voice.rate=-10", "dictation.bubble=false"])
+        self.assertEqual(values, {"voice.rate": "-10", "dictation.bubble": "false"})
+        self.assertEqual(errors, [])
+        _values, errors = settings.parse_assignments(["sans_egal"])
+        self.assertTrue(errors)
+
+    def test_every_page_has_at_least_one_control(self) -> None:
+        from guardian import settings
+
+        for code, label in settings.GROUPS:
+            with self.subTest(page=label):
+                controlling = [s for s in settings.for_group(code) if s.kind in (settings.BOOL, settings.INT, settings.FLOAT, settings.CHOICE)]
+                self.assertTrue(controlling)
+
+
+class SwapTests(unittest.TestCase):
+    """Swap : diagnostic honnête et vidage conditionnel, jamais automatique."""
+
+    def _status(self, used_mb: float, available_mb: float, devices=(), zram: bool = False):
+        from guardian.swap import SwapDevice, SwapStatus
+
+        if not devices:
+            devices = (
+                SwapDevice(
+                    filename="/dev/zram0" if zram else "/dev/dm-2",
+                    kind="partition",
+                    size_mb=2048,
+                    used_mb=used_mb,
+                    priority=-1,
+                ),
+            )
+        return SwapStatus(
+            total_mb=2048,
+            used_mb=used_mb,
+            free_mb=2048 - used_mb,
+            percent=used_mb / 2048 * 100,
+            devices=devices,
+            swappiness=60,
+            ram_total_mb=15500,
+            ram_available_mb=available_mb,
+        )
+
+    def test_drain_refused_without_enough_ram(self) -> None:
+        from guardian.swap import plan_drain
+
+        plan = plan_drain(self._status(used_mb=1940, available_mb=1800))
+        self.assertFalse(plan.allowed)
+        self.assertIn("Gio", plan.reason)
+        self.assertEqual(plan.commands, ())
+
+    def test_drain_allowed_when_ram_is_free(self) -> None:
+        from guardian.swap import plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000))
+        self.assertTrue(plan.allowed)
+        self.assertEqual(plan.commands[0], ("swapoff", "/dev/dm-2"))
+        self.assertEqual(plan.commands[1], ("swapon", "/dev/dm-2"))
+
+    def test_drain_refused_on_zram(self) -> None:
+        from guardian.swap import plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000, zram=True))
+        self.assertFalse(plan.allowed)
+        self.assertIn("zram", plan.reason)
+
+    def test_drain_refused_when_almost_empty(self) -> None:
+        from guardian.swap import plan_drain
+
+        plan = plan_drain(self._status(used_mb=10, available_mb=8000))
+        self.assertFalse(plan.allowed)
+        self.assertIn("presque vide", plan.reason)
+
+    def test_drain_simulation_runs_nothing(self) -> None:
+        from guardian.swap import drain, plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000))
+        with mock.patch("guardian.swap.run") as runner:
+            result = drain(plan, dry_run=True)
+        self.assertTrue(result.dry_run)
+        self.assertIn("swapoff", result.detail)
+        runner.assert_not_called()
+
+    def test_drain_requires_confirmation(self) -> None:
+        from guardian.swap import drain, plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000))
+        with mock.patch("guardian.swap.run") as runner:
+            result = drain(plan, confirmed=False, dry_run=False)
+        self.assertTrue(result.dry_run)
+        runner.assert_not_called()
+
+    def test_drain_requires_root(self) -> None:
+        from guardian.swap import drain, plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000))
+        with mock.patch("guardian.swap.os.geteuid", return_value=1000), mock.patch("guardian.swap.run") as runner:
+            result = drain(plan, confirmed=True, dry_run=False)
+        self.assertFalse(result.ok)
+        self.assertIn("sudo", result.detail)
+        runner.assert_not_called()
+
+    def test_drain_executes_when_allowed_and_root(self) -> None:
+        from guardian.swap import drain, plan_drain
+
+        plan = plan_drain(self._status(used_mb=1000, available_mb=8000))
+        ok = mock.Mock(returncode=0, stdout="", stderr="")
+        with mock.patch("guardian.swap.os.geteuid", return_value=0), mock.patch(
+            "guardian.swap.run", return_value=ok
+        ) as runner:
+            result = drain(plan, confirmed=True, dry_run=False)
+        self.assertTrue(result.ok)
+        self.assertEqual(runner.call_count, 2)
+        self.assertEqual(runner.call_args_list[0][0][0], ["swapoff", "/dev/dm-2"])
+
+    def test_consumers_groups_proc_entries(self) -> None:
+        from guardian.swap import consumers
+
+        root = Path(tempfile.mkdtemp())
+        try:
+            for pid, name, swap in ((101, "opera", 512000), (102, "opera", 262144), (103, "bash", 0)):
+                entry = root / str(pid)
+                entry.mkdir()
+                (entry / "comm").write_text(name + "\n", encoding="utf-8")
+                (entry / "status").write_text(f"Name:\t{name}\nVmSwap:\t{swap} kB\n", encoding="utf-8")
+            top = consumers(limit=5, proc_root=root, cache=False)
+        finally:
+            shutil.rmtree(root, ignore_errors=True)
+        self.assertEqual(top[0].name, "opera")
+        # VmSwap est en kio : (512000 + 262144) / 1024 = 756 Mio
+        self.assertAlmostEqual(top[0].swap_mb, 756.0, delta=1)
+        self.assertEqual(top[0].pids, 2)
+
+    def test_read_status_reads_proc_swaps(self) -> None:
+        from guardian.swap import read_status
+
+        swaps = Path(tempfile.mkdtemp()) / "swaps"
+        swaps.write_text(
+            "Filename\t\t\t\tType\t\tSize\t\tUsed\t\tPriority\n"
+            "/dev/dm-2                               partition\t2002940\t\t1000000\t\t-1\n",
+            encoding="utf-8",
+        )
+        swappiness = swaps.parent / "swappiness"
+        swappiness.write_text("10\n", encoding="utf-8")
+        try:
+            status = read_status(swaps=swaps, swappiness=swappiness, cache=False)
+        finally:
+            shutil.rmtree(swaps.parent, ignore_errors=True)
+        self.assertEqual(status.devices[0].filename, "/dev/dm-2")
+        self.assertAlmostEqual(status.devices[0].used_mb, 1000000 / 1024, delta=1)
+        self.assertEqual(status.swappiness, 10)
+        self.assertFalse(status.zram)
+
+
+class OverlayBubbleTests(unittest.TestCase):
+    """Bulle flottante XWayland : visible même quand les notifications sont muettes."""
+
+    def test_overlay_is_used_when_available(self) -> None:
+        from guardian.hud import Hud, OverlayBubble
+
+        process = mock.Mock()
+        process.poll.return_value = None
+        process.stdin = mock.Mock()
+        with mock.patch("guardian.hud.overlay_supported", return_value=True), mock.patch(
+            "guardian.hud.subprocess.Popen", return_value=process
+        ) as popen:
+            bubble = Hud(overlay=True).show("🎤 Dictée", "Parlez", timeout_ms=4000)
+        self.assertIsInstance(bubble, OverlayBubble)
+        command = popen.call_args[0][0]
+        self.assertIn("guardian.bubble_overlay", command)
+        self.assertEqual(popen.call_args[1]["env"]["GDK_BACKEND"], "x11")
+        payload = process.stdin.write.call_args[0][0]
+        self.assertIn("Dictée", payload)
+        self.assertIn("4000", payload)
+
+    def test_overlay_failure_falls_back_to_notification(self) -> None:
+        from guardian.hud import Bubble, Hud
+
+        with mock.patch("guardian.hud.overlay_supported", return_value=True), mock.patch(
+            "guardian.hud.subprocess.Popen", side_effect=OSError("absent")
+        ), mock.patch("guardian.hud.run", return_value=mock.Mock(returncode=0, stdout="11", stderr="")):
+            bubble = Hud(overlay=True).show("t", "c")
+        self.assertIsInstance(bubble, Bubble)
+        self.assertEqual(bubble.identifier, 11)
+
+    def test_describe_explains_invisible_notifications(self) -> None:
+        from guardian import hud
+
+        with mock.patch.object(hud, "overlay_supported", return_value=False), mock.patch.object(
+            hud, "banners_enabled", return_value=False
+        ), mock.patch.object(hud.shutil, "which", return_value="/usr/bin/notify-send"):
+            state = hud.describe(None)
+        self.assertIn("invisible", str(state["mode"]))
+
+    def test_describe_prefers_overlay(self) -> None:
+        from guardian import hud
+
+        with mock.patch.object(hud, "overlay_supported", return_value=True):
+            state = hud.describe(None)
+        self.assertIn("fenêtre flottante", str(state["mode"]))
+
+
+class HudTests(unittest.TestCase):
+    """Bulle d'état : notification remplaçable, jamais bloquante."""
+
+    def test_show_returns_identifier(self) -> None:
+        from guardian.hud import Hud
+
+        with mock.patch.object(Hud, "_available", True), mock.patch(
+            "guardian.hud.run", return_value=mock.Mock(returncode=0, stdout="42\n", stderr="")
+        ) as runner:
+            bubble = Hud().show("🎤 Dictée", "Parlez", timeout_ms=5000)
+        self.assertEqual(bubble.identifier, 42)
+        self.assertTrue(bubble.visible)
+        command = runner.call_args[0][0]
+        self.assertIn("--print-id", command)
+        self.assertIn("--transient", command)
+        self.assertIn("5000", command)
+
+    def test_update_replaces_same_notification(self) -> None:
+        from guardian.hud import Hud
+
+        with mock.patch.object(Hud, "_available", True), mock.patch(
+            "guardian.hud.run", return_value=mock.Mock(returncode=0, stdout="7", stderr="")
+        ) as runner:
+            hud = Hud()
+            bubble = hud.show("t", "corps")
+            bubble.update("nouveau corps")
+        command = runner.call_args[0][0]
+        self.assertIn("--replace-id", command)
+        self.assertIn("7", command)
+
+    def test_close_uses_gdbus(self) -> None:
+        from guardian.hud import Hud
+
+        with mock.patch.object(Hud, "_available", True), mock.patch(
+            "guardian.hud.run", return_value=mock.Mock(returncode=0, stdout="9", stderr="")
+        ) as runner:
+            bubble = Hud().show("t", "c")
+            bubble.close()
+        last = runner.call_args[0][0]
+        self.assertTrue(any("CloseNotification" in part for part in last))
+        self.assertEqual(last[-1], "9")
+        self.assertIsNone(bubble.identifier)
+
+    def test_disabled_hud_does_nothing(self) -> None:
+        from guardian.hud import Hud
+
+        with mock.patch("guardian.hud.run") as runner:
+            bubble = Hud(enabled=False).show("t", "c")
+            self.assertFalse(bubble.update("x"))
+            self.assertFalse(bubble.close())
+        runner.assert_not_called()
+
+    def test_invalid_identifier_is_ignored(self) -> None:
+        from guardian.hud import Hud
+
+        with mock.patch.object(Hud, "_available", True), mock.patch(
+            "guardian.hud.run", return_value=mock.Mock(returncode=0, stdout="pas un nombre", stderr="")
+        ):
+            bubble = Hud().show("t", "c")
+        self.assertIsNone(bubble.identifier)
+        self.assertFalse(bubble.visible)
+
+    def test_build_hud_reads_configuration(self) -> None:
+        from guardian.hud import build_hud
+
+        config = Config(data=_deep_merge(FALLBACK, {"dictation": {"bubble": False}}))
+        self.assertFalse(build_hud(config).enabled)
+        config.set("dictation.bubble", True)
+        self.assertTrue(build_hud(config).enabled)
+
+
+class TypingTests(unittest.TestCase):
+    """Écriture dans le champ actif : ciblage strict, aucun repli hasardeux."""
+
+    class _FakeState:
+        def __init__(self, focused: bool) -> None:
+            self.focused = focused
+
+        def contains(self, _state) -> bool:
+            return self.focused
+
+    class _FakeNode:
+        def __init__(self, editable: bool, focused: bool, role: str = "text") -> None:
+            self._editable = editable
+            self._state = TypingTests._FakeState(focused)
+            self._role = role
+            self.inserted: list[str] = []
+
+        def get_editable_text_iface(self):
+            return self if self._editable else None
+
+        def get_state_set(self):
+            return self._state
+
+        def get_role_name(self):
+            return self._role
+
+        def get_name(self):
+            return self._role
+
+        def get_child_count(self):
+            return 0
+
+        def get_child_at_index(self, _index):
+            return None
+
+        def get_text_iface(self):
+            return None
+
+        def insert_text(self, _position, text, _length):
+            self.inserted.append(text)
+            return True
+
+    def test_disabled_accessibility_refuses(self) -> None:
+        from guardian import typing
+
+        with mock.patch.object(typing, "accessibility_active", return_value=False):
+            target, node = typing.find_target()
+        self.assertFalse(target.found)
+        self.assertIsNone(node)
+        self.assertIn("accessibilité", target.detail)
+
+    def test_guardian_window_is_refused(self) -> None:
+        from guardian import typing
+
+        frame = self._FakeNode(editable=True, focused=True)
+        with mock.patch.object(typing, "accessibility_active", return_value=True), mock.patch.object(
+            typing, "_active_frame", return_value=(frame, "Linux Guardian", "Linux Guardian")
+        ):
+            target, node = typing.find_target()
+        self.assertFalse(target.found)
+        self.assertIn("refusée", target.detail)
+
+    def test_field_without_focus_is_ignored(self) -> None:
+        from guardian import typing
+
+        frame = self._FakeNode(editable=True, focused=False)
+        with mock.patch.object(typing, "accessibility_active", return_value=True), mock.patch.object(
+            typing, "_active_frame", return_value=(frame, "Editeur", "document")
+        ):
+            target, node = typing.find_target()
+        self.assertFalse(target.found)
+        self.assertIn("focus", target.detail)
+
+    def test_focused_field_receives_text(self) -> None:
+        from guardian import typing
+
+        frame = self._FakeNode(editable=True, focused=True)
+        with mock.patch.object(typing, "accessibility_active", return_value=True), mock.patch.object(
+            typing, "_active_frame", return_value=(frame, "Editeur", "document")
+        ):
+            target, node = typing.find_target()
+            self.assertTrue(target.found, target.detail)
+            ok, detail = typing.insert_text("Bonjour")
+        self.assertTrue(ok, detail)
+        self.assertEqual(frame.inserted, ["Bonjour"])
+
+    def test_empty_text_is_refused(self) -> None:
+        from guardian import typing
+
+        ok, detail = typing.insert_text("   ")
+        self.assertFalse(ok)
+        self.assertIn("vide", detail)
+
+
+class ShortcutTests(unittest.TestCase):
+    """Raccourci clavier : enregistrement et retrait sans toucher aux autres."""
+
+    def test_install_registers_binding_and_appends_path(self) -> None:
+        from guardian import shortcuts
+
+        calls: list[list[str]] = []
+
+        def fake_run(command, timeout=5, **kwargs):
+            calls.append(list(command))
+            if "get" in command:
+                return mock.Mock(returncode=0, stdout="['/autre/raccourci/']", stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(shortcuts, "run", side_effect=fake_run):
+            ok, detail = shortcuts.install(binding="<Super>t")
+        self.assertTrue(ok, detail)
+        bindings = [call for call in calls if "binding" in call]
+        self.assertTrue(bindings)
+        self.assertIn("<Super>t", bindings[-1])
+        final_set = [call for call in calls if call[:2] == ["gsettings", "set"] and "custom-keybindings" in call]
+        self.assertTrue(final_set)
+        self.assertIn("linux-guardian-dictation", final_set[-1][-1])
+        self.assertIn("/autre/raccourci/", final_set[-1][-1])
+
+    def test_command_points_to_dictation(self) -> None:
+        from guardian import shortcuts
+
+        command = shortcuts.dictation_command()
+        self.assertIn("dictate", command)
+        self.assertIn("--type", command)
+        self.assertTrue(command.startswith("/"))
+
+    def test_remove_keeps_other_shortcuts(self) -> None:
+        from guardian import shortcuts
+
+        captured: list[str] = []
+
+        def fake_run(command, timeout=5, **kwargs):
+            if "get" in command:
+                return mock.Mock(
+                    returncode=0,
+                    stdout=f"['/autre/', '{shortcuts.KEY_PATH}']",
+                    stderr="",
+                )
+            captured.append(command[-1])
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(shortcuts, "run", side_effect=fake_run):
+            ok, detail = shortcuts.remove()
+        self.assertTrue(ok, detail)
+        self.assertTrue(captured)
+        self.assertIn("/autre/", captured[-1])
+        self.assertNotIn(shortcuts.ENTRY_NAME, captured[-1])
+
+
+class TranscriptTests(unittest.TestCase):
+    def test_capitalise_et_point_final(self) -> None:
+        from guardian.dictation import clean_transcript
+
+        self.assertEqual(clean_transcript("  bonjour   le monde "), "Bonjour le monde.")
+        self.assertEqual(clean_transcript("déjà ponctué."), "Déjà ponctué.")
+
+    def test_ponctuation_desactivable(self) -> None:
+        from guardian.dictation import clean_transcript
+
+        self.assertEqual(clean_transcript("bonjour", punctuate=False), "bonjour")
+        self.assertEqual(clean_transcript("   "), "")
+
+
 class AiTests(unittest.TestCase):
     """Pont vers les assistants en ligne de commande (aucun appel réseau réel)."""
 
@@ -801,6 +1613,12 @@ class CliTests(unittest.TestCase):
             "voice-off",
             "ask",
             "ai-providers",
+            "processes",
+            "kill",
+            "updates",
+            "free",
+            "dictate",
+            "shortcut",
         ):
             self.assertIn(name, COMMANDS)
 

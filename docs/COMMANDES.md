@@ -65,6 +65,8 @@ linux-guardian dashboard
 linux-guardian-dashboard
 ```
 
+Menu **⋮** : Préférences… (`Ctrl + ,`), Analyser avec l'IA…, Annonces vocales, Rapport JSON, Dossier des rapports, Quitter.
+
 Contenu : anneau de santé, cartes mémoire/swap/CPU/GPU avec courbes, températures et ventilation, état des trois écrans (connecteur, résolution, fréquence, actif/désactivé), applications gourmandes, alertes avec recommandations, historique des incidents et des actions.
 
 Actions de l'en-tête :
@@ -146,6 +148,98 @@ linux-guardian notify-test
 ```
 
 ---
+
+## 4 quater. Processus, mises à jour, mémoire, dictée
+
+### `processes`
+Liste les processus les plus gourmands (mémoire proportionnelle) et indique s'ils sont arrêtables.
+
+```bash
+linux-guardian processes --limit 30
+```
+
+### `kill`
+Arrêt manuel. **Simulation par défaut** : rien n'est envoyé sans `--yes`.
+
+```bash
+linux-guardian kill 1234                 # montre ce qui serait fait
+linux-guardian kill 1234 --yes           # SIGTERM (fermeture propre)
+linux-guardian kill 1234 --force --yes   # SIGKILL (immédiat)
+```
+
+Refus systématiques : PID 1, threads du noyau, compositeur, bus système, PipeWire, parents de Linux Guardian, Drift et GNOME Shell, processus en état `D`.
+
+### `updates`
+Détection en lecture seule des mises à jour apt, flatpak et snap.
+
+```bash
+linux-guardian updates
+linux-guardian updates --json
+```
+
+Aucune installation, aucune élévation de privilège. Les commandes équivalentes sont affichées pour que vous les lanciez vous-même.
+
+### `free`
+Exécute l'entretien sans risque (fichiers propres à l'application) puis affiche la mémoire réelle : utilisée, disponible, **cache réutilisable**, swap.
+
+```bash
+linux-guardian free
+linux-guardian free --dry-run
+```
+
+Le cache de pages n'est pas de la mémoire perdue ; `drop_caches` n'est jamais exécuté.
+
+### `swap`
+Diagnostic du swap : occupation, appareils, swappiness, **applications dont les pages y sont**, et vidage conditionnel (simulation par défaut).
+
+```bash
+linux-guardian swap                      # état + 8 plus gros occupants + conseils
+linux-guardian swap --consumers 20       # classement complet
+linux-guardian swap --advice             # seulement les remèdes durables
+linux-guardian swap --drain              # simulation : montre swapoff/swapon, n'exécute rien
+sudo linux-guardian swap --drain --yes   # vidage réel (root), si la RAM libre suffit
+```
+
+| Option | Effet |
+|---|---|
+| `--consumers N` | nombre d'applications affichées (défaut 8) |
+| `--drain` | prépare le vidage et explique le refus éventuel |
+| `--yes` | exécute réellement `swapoff` puis `swapon` (root requis) |
+| `--quiet` | masque les conseils |
+
+Le vidage est **refusé** si la RAM disponible est inférieure à 1,5 × swap utilisé + 1 Gio, si le swap est un zram, ou s'il est déjà presque vide. Rien n'est automatique : le démon n'appelle jamais `swapoff`.
+
+### `dictate`
+Parole → texte, localement.
+
+```bash
+linux-guardian dictate --state          # capture et moteurs détectés
+linux-guardian dictate --seconds 10     # enregistre puis transcrit
+linux-guardian dictate --ask --speak    # transcrit, interroge l'IA, prononce la réponse
+```
+
+Aucun moteur n'est installé par défaut : la commande explique les options (whisper.cpp, vosk, openai-whisper) et attend votre accord.
+
+---
+
+### `settings`
+Réglages sans éditer le fichier : voix, dictée, seuils, protection, assistant IA. Mêmes clés que la fenêtre **Préférences** (`Ctrl + ,`).
+
+```bash
+linux-guardian settings                                  # toutes les valeurs, par page
+linux-guardian settings --json                           # sortie JSON
+linux-guardian settings --set voice.enabled=true         # activer les annonces vocales
+linux-guardian settings --set voice.min_severity=warning # annoncer aussi les avertissements
+linux-guardian settings --set dictation.bubble=false     # couper la bulle de dictée
+linux-guardian settings --set thresholds.memory.warn_percent=88 --restart
+```
+
+| Point | Comportement |
+|---|---|
+| Validation | une valeur hors bornes est ramenée à la borne, une incohérence (avertissement ≥ critique) est **refusée** et rien n'est écrit |
+| Écriture | `~/.config/linux-guardian/config.toml` immédiatement |
+| Application | le service relit sa configuration au démarrage : `--restart` le fait tout de suite |
+| Clés inconnues | refusées (`réglage inconnu : …`) |
 
 ## 4 ter. Analyse par un assistant IA
 
@@ -239,6 +333,7 @@ Durcissement appliqué par l'unité : `NoNewPrivileges`, `PrivateTmp`, `ProtectS
 |---|---|---|
 | `install.sh` | installation utilisateur complète, vérification des dépendances, service, entrée de menu, icône et épinglage dans la barre des tâches | `--dry-run`, `--no-service`, `--no-dock` |
 | `uninstall.sh` | arrêt et suppression du service, lanceurs, entrée de menu, icône et épinglage ; données conservées par défaut | `--purge`, `--keep-service`, `--dry-run` |
+| `setup-zram.sh` | installe et active zram (swap compressé en RAM) : paquet `systemd-zram-generator`, `/etc/systemd/zram-generator.conf`, réglages `vm.swappiness`/`vm.page-cluster`, activation immédiate ; le swap disque reste en secours | `--dry-run` (sans root), `--revert` |
 | `update.sh` | sauvegarde de la base, récupération git éventuelle, tests unitaires, redémarrage | — |
 
 ### Barre des tâches GNOME
@@ -284,6 +379,6 @@ cd ~/linux-guardian
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-59 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature).
+123 tests couvrent : configuration et validation, base SQLite, détection de fuite par régression, règles d'alerte (mémoire, swap, CPU, GPU, disque, écrans, applications, blocages), protections de récupération (Drift intouchable, confirmation obligatoire, simulation sans effet), nettoyage limité aux fichiers de l'application, classification des journaux, anonymisation, rendu HTML, sérialisation des instantanés, annonces vocales (seuil, temporisation, quota, nettoyage du texte, priorité des fichiers d'état, et pont IA (détection de quota, repli entre assistants, anonymisation du prompt, nettoyage du fichier temporaire, troncature), arrêt de processus (garde-fous, SIGTERM/SIGKILL, simulation), mises à jour (analyse apt/flatpak/snap, aucune installation) et dictée (détection des moteurs).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.

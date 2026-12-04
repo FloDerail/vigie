@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from datetime import datetime
 
 import gi
@@ -13,9 +14,12 @@ gi.require_version("Adw", "1")
 
 from gi.repository import Adw, Gdk, GLib, Gtk  # noqa: E402
 
-from .. import __version__, paths  # noqa: E402
+from .. import __version__, dictation, paths, process_control, updates  # noqa: E402
 from ..config import load_config  # noqa: E402
+from ..database import Database  # noqa: E402
+from ..recovery import RecoveryManager  # noqa: E402
 from . import data as dashboard_data  # noqa: E402
+from .panels import MemoryPanel, SystemPanel  # noqa: E402
 
 APP_ID = "fr.linuxguardian.Guardian"
 
@@ -61,6 +65,15 @@ CSS = """
   font-size: 12px;
 }
 """
+
+
+def _scrolled(child: Gtk.Widget) -> Gtk.ScrolledWindow:
+    """Enveloppe un panneau dans une zone défilante."""
+    scroller = Gtk.ScrolledWindow()
+    scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
+    scroller.set_vexpand(True)
+    scroller.set_child(child)
+    return scroller
 
 
 def _clear(box: Gtk.Box) -> None:
@@ -206,6 +219,8 @@ class GuardianWindow(Adw.ApplicationWindow):
         self.config = load_config()
         self.history: list[dict[str, float]] = []
         self._ai_window = None
+        self._preferences = None
+        self._ticks = 0
 
         header = Adw.HeaderBar()
         header.set_show_end_title_buttons(True)
@@ -242,7 +257,6 @@ class GuardianWindow(Adw.ApplicationWindow):
         scroller = Gtk.ScrolledWindow()
         scroller.set_policy(Gtk.PolicyType.NEVER, Gtk.PolicyType.AUTOMATIC)
         scroller.set_vexpand(True)
-        self.toolbar_view.set_content(scroller)
 
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=18)
         root.set_margin_top(24)
@@ -308,6 +322,28 @@ class GuardianWindow(Adw.ApplicationWindow):
         self.footer.add_css_class("muted")
         root.append(self.footer)
 
+        # --- pile de vues : Surveillance / Mémoire / Système --------------
+        self.stack = Adw.ViewStack()
+        self.stack.add_titled_with_icon(scroller, "live", "Surveillance", "utilities-system-monitor-symbolic")
+
+        self.memory_panel = MemoryPanel(self._on_terminate)
+        self.stack.add_titled_with_icon(_scrolled(self.memory_panel), "memory", "Mémoire", "drive-harddisk-symbolic")
+
+        self.system_panel = SystemPanel(
+            on_check_updates=self._on_check_updates,
+            on_open_updates=self._on_open_updates,
+            on_maintenance=self._on_maintenance,
+            on_dictate=self._on_dictate,
+            on_ai=self._open_ai_window,
+        )
+        self.stack.add_titled_with_icon(_scrolled(self.system_panel), "system", "Système", "emblem-system-symbolic")
+
+        self.switcher = Adw.ViewSwitcher(stack=self.stack, policy=Adw.ViewSwitcherPolicy.WIDE)
+        header.pack_start(self.switcher)
+
+        self.toast_overlay = Adw.ToastOverlay(child=self.stack)
+        self.toolbar_view.set_content(self.toast_overlay)
+
 
         refresh_seconds = max(1.0, float(self.config.get("dashboard.refresh_seconds", 2)))
         self._refresh()
@@ -325,6 +361,140 @@ class GuardianWindow(Adw.ApplicationWindow):
         content = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8)
         card.append(content)
         return card, content
+
+    # --- actions ----------------------------------------------------------
+    def _toast(self, message: str) -> None:
+        if len(message) > 180:
+            message = message[:177] + "…"
+        self.toast_overlay.add_toast(Adw.Toast.new(message))
+
+    def _open_ai_window(self) -> None:
+        from .ai_view import AiAnalysisWindow
+
+        if self._ai_window is None:
+            self._ai_window = AiAnalysisWindow(self)
+        self._ai_window.present()
+
+    def _on_terminate(self, pid: int, name: str, force: bool) -> None:
+        """Arrêt d'un processus : confirmation obligatoire, jamais automatique."""
+        signal_name = "SIGKILL" if force else "SIGTERM"
+        dialog = Adw.MessageDialog(transient_for=self, modal=True)
+        dialog.set_heading(f"Arrêter {name} ?")
+        if force:
+            body = (
+                f"SIGKILL terminera immédiatement le processus {pid}. "
+                "Les données non sauvegardées de cette application seront perdues."
+            )
+        else:
+            body = (
+                f"SIGTERM demande au processus {pid} de se fermer proprement : "
+                "l'application peut sauvegarder son travail."
+            )
+        dialog.set_body(body)
+        dialog.add_response("cancel", "Annuler")
+        dialog.add_response("confirm", f"Envoyer {signal_name}")
+        dialog.set_response_appearance("confirm", Adw.ResponseAppearance.DESTRUCTIVE)
+        dialog.set_default_response("cancel")
+        dialog.set_close_response("cancel")
+
+        def on_response(_dialog, response: str) -> None:
+            if response != "confirm":
+                return
+            result = process_control.terminate(pid, force=force, app=name)
+            database = Database()
+            try:
+                database.add_action(
+                    name="kill_process",
+                    target=str(pid),
+                    success=result.ok,
+                    detail=result.detail,
+                )
+            finally:
+                database.close()
+            self._toast(result.detail)
+
+        dialog.connect("response", on_response)
+        dialog.present()
+
+    def _on_check_updates(self) -> None:
+        self.system_panel.set_updates_checking(True)
+
+        def worker() -> None:
+            try:
+                report = updates.check_updates()
+            except Exception as error:  # noqa: BLE001
+                report = updates.UpdatesReport(errors=[str(error)])
+            GLib.idle_add(self._updates_ready, report)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _updates_ready(self, report) -> bool:
+        self.system_panel.set_updates_checking(False)
+        self.system_panel.set_updates(report)
+        return False
+
+    def _on_open_updates(self) -> None:
+        ok, detail = updates.open_update_manager()
+        self._toast(detail if ok else f"{detail} — utilisez : sudo apt upgrade")
+
+    def open_preferences(self) -> None:
+        """Ouvre les préférences ; chaque changement est enregistré immédiatement."""
+        from .preferences import PreferencesWindow
+
+        if self._preferences is not None:
+            self._preferences.present()
+            return
+        self._preferences = PreferencesWindow(
+            application=self.get_application(), parent=self, on_changed=self._on_settings_changed
+        )
+        self._preferences.connect("close-request", self._on_preferences_closed)
+        self._preferences.present()
+
+    def _on_preferences_closed(self, *_args) -> bool:
+        self._preferences = None
+        return False
+
+    def _on_settings_changed(self, config) -> None:
+        """Relit la configuration après une modification dans les préférences."""
+        self.config = config
+        self._toast("Préférences enregistrées.")
+
+    def _on_maintenance(self, action: str) -> None:
+        database = Database()
+        try:
+            manager = RecoveryManager(self.config, database)
+            outcome = manager.run_action(action)
+        finally:
+            database.close()
+        self.system_panel.set_maintenance(f"{outcome.name} : {outcome.detail}")
+        self._toast(outcome.detail)
+
+    def _on_dictate(self) -> None:
+        state = dictation.describe_state(self.config)
+        if not state["ready"]:
+            self._toast(str(state["hint"]).splitlines()[0])
+            return
+        self._toast("Parlez — l'écoute s'arrête au silence.")
+
+        def worker() -> None:
+            result = dictation.dictate(
+                seconds=float(self.config.get("dictation.max_seconds", 0) or 0), config=self.config
+            )
+            GLib.idle_add(self._dictation_ready, result)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _dictation_ready(self, result) -> bool:
+        if not result.ok:
+            self._toast(f"Dictée : {result.detail}")
+            return False
+        self._toast(f"Transcription : {result.text}")
+        if self._ai_window is None:
+            self._open_ai_window()
+        if self._ai_window is not None:
+            self._ai_window.entry.set_text(result.text)
+            self._ai_window.present()
+        return False
 
     # --- rafraîchissement -------------------------------------------------
     def _tick(self) -> bool:
@@ -388,6 +558,12 @@ class GuardianWindow(Adw.ApplicationWindow):
         self.corrections_button.handler_block_by_func(self._on_corrections_toggled)
         self.corrections_button.set_active(bool(data.corrections_enabled))
         self.corrections_button.handler_unblock_by_func(self._on_corrections_toggled)
+
+        self._ticks += 1
+        if self._ticks == 1 or self._ticks % 3 == 0:
+            # Les lignes de processus portent des boutons : on évite de les
+            # reconstruire à chaque cycle pour ne pas gêner un clic.
+            self.memory_panel.update(data)
 
         stamp = datetime.fromtimestamp(data.ts).strftime("%H:%M:%S")
         self.footer.set_text(
@@ -563,6 +739,7 @@ def _build_menu():
     from gi.repository import Gio
 
     menu = Gio.Menu()
+    menu.append("Préférences…", "app.preferences")
     menu.append("Analyser avec l'IA…", "app.ai")
     menu.append("Annonces vocales", "app.voice")
     menu.append("Rapport JSON", "app.report-json")
@@ -602,6 +779,7 @@ class GuardianApp(Adw.Application):
                 display, provider, Gtk.STYLE_PROVIDER_PRIORITY_APPLICATION
             )
         self._build_actions()
+        self.set_accels_for_action("app.preferences", ["<Primary>comma", "<Alt>p"])
 
     def _build_actions(self) -> None:
         from gi.repository import Gio
@@ -628,14 +806,13 @@ class GuardianApp(Adw.Application):
         def quit_app(_action, _param) -> None:
             self.quit()
 
-        def open_ai(_action, _param) -> None:
-            from .ai_view import AiAnalysisWindow
+        def open_preferences(_action, _param) -> None:
+            if self.window is not None:
+                self.window.open_preferences()
 
-            if self.window is None:
-                return
-            if getattr(self.window, "_ai_window", None) is None:
-                self.window._ai_window = AiAnalysisWindow(self.window)
-            self.window._ai_window.present()
+        def open_ai(_action, _param) -> None:
+            if self.window is not None:
+                self.window._open_ai_window()
 
         def toggle_voice(action, _param) -> None:
             from ..notifications import set_voice
@@ -656,6 +833,7 @@ class GuardianApp(Adw.Application):
         voice_action.connect("activate", toggle_voice)
         self.add_action(voice_action)
 
+        add("preferences", open_preferences)
         add("ai", open_ai)
         add("report-json", report_json)
         add("open-reports", open_reports)

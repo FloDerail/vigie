@@ -59,6 +59,14 @@ if [ "$DRY_RUN" -eq 0 ]; then
   gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
 fi
 
+echo "==> Retrait du raccourci de dictée"
+if [ "$DRY_RUN" -eq 1 ]; then
+  echo "[simulation] retrait du raccourci Super+T"
+else
+  "$PROJECT_DIR/bin/linux-guardian" shortcut --remove >/dev/null 2>&1 || true
+  echo "    raccourci retiré (les autres raccourcis sont conservés)"
+fi
+
 echo "==> Retrait de la barre des tâches"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[simulation] retrait de linux-guardian.desktop de org.gnome.shell favorite-apps"
