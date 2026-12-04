@@ -1,6 +1,6 @@
 # Vigie
 
-**Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur sur Ubuntu 24.04/Zorin OS 18.2, GNOME 46, Wayland).
+**Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur Ubuntu 24.04 / Zorin OS 18.2, GNOME 46 et Wayland.
 
 **En clair :** Vigie surveille votre ordinateur et vous prévient **avant** qu'il ne se fige,
 en nommant le logiciel qui pose problème. Tout reste sur votre machine.
