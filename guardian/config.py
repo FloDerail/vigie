@@ -96,6 +96,7 @@ FALLBACK: dict[str, Any] = {
         "openai_whisper_model": "base",
         "then_ask": False,
         "speak_transcript": True,
+        "spoken_punctuation": True,
         "type_into_field": True,
         "notify": True,
         "punctuate": True,

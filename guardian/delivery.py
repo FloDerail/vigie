@@ -45,14 +45,20 @@ class Delivery:
 def write_text(text: str, config=None) -> tuple[bool, str]:
     """Écrit le texte dans le champ actif (AT-SPI, puis injection clavier)."""
     from . import injection
-    from .typing import active_app, chromium_without_accessibility, find_target, insert_text
+    from .typing import (
+        active_app,
+        chromium_without_accessibility,
+        find_target,
+        insert_text,
+        is_own_window,
+    )
 
     ok, detail = insert_text(text)
     if ok:
         return True, detail
 
     app_name, window_name = active_app()
-    if "linux guardian" in f"{app_name} {window_name}".lower():
+    if is_own_window(app_name, window_name):
         return False, "fenêtre Linux Guardian : écriture refusée"
 
     if config is not None and not bool(config.get("dictation.keyboard_injection", True)):

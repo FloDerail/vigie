@@ -915,6 +915,29 @@ class KeymapTests(unittest.TestCase):
         keymap_module.read_layout(refresh=True)
 
 
+class OwnWindowTests(unittest.TestCase):
+    """Le titre d'une fenêtre ne fait pas d'elle une fenêtre de Linux Guardian."""
+
+    def test_terminal_is_never_our_window(self) -> None:
+        from guardian.typing import is_own_window
+
+        self.assertFalse(is_own_window("gnome-terminal-server", ">> Linux Guardian system monitor"))
+        self.assertFalse(is_own_window("org.gnome.Console", "Linux Guardian"))
+        self.assertFalse(is_own_window("Alacritty", "linux-guardian"))
+
+    def test_browser_tab_title_is_not_our_window(self) -> None:
+        from guardian.typing import is_own_window
+
+        self.assertFalse(is_own_window("firefox", "Linux Guardian - GitHub"))
+        self.assertFalse(is_own_window("org.gnome.TextEditor", "linux-guardian.md"))
+
+    def test_our_own_app_is_detected(self) -> None:
+        from guardian.typing import is_own_window
+
+        self.assertTrue(is_own_window("fr.linuxguardian.Guardian", "Linux Guardian"))
+        self.assertTrue(is_own_window("linux-guardian", "Préférences"))
+
+
 class DeliveryTests(unittest.TestCase):
     """Livraison : AT-SPI, puis clavier, puis parole — sans jamais lever."""
 
@@ -1857,6 +1880,31 @@ class TranscriptTests(unittest.TestCase):
 
         self.assertEqual(clean_transcript("  bonjour   le monde "), "Bonjour le monde.")
         self.assertEqual(clean_transcript("déjà ponctué."), "Déjà ponctué.")
+
+    def test_ponctuation_dictee_devient_des_signes(self) -> None:
+        from guardian.dictation import clean_transcript
+
+        self.assertEqual(
+            clean_transcript("bonjour virgule comment vas-tu point d interrogation"),
+            "Bonjour, comment vas-tu\u00a0?",
+        )
+        self.assertEqual(clean_transcript("c'est fini point"), "C'est fini.")
+        self.assertEqual(
+            clean_transcript("attention deux points danger"), "Attention\u00a0: danger."
+        )
+
+    def test_ponctuation_dictee_epargne_les_expressions(self) -> None:
+        from guardian.dictation import clean_transcript
+
+        self.assertEqual(clean_transcript("c'est un point de vue"), "C'est un point de vue.")
+        self.assertEqual(clean_transcript("il reste un point à voir"), "Il reste un point à voir.")
+
+    def test_ponctuation_dictee_desactivable(self) -> None:
+        from guardian.dictation import clean_transcript
+
+        self.assertEqual(
+            clean_transcript("bonjour virgule", spoken_punctuation=False), "Bonjour virgule."
+        )
 
     def test_ponctuation_desactivable(self) -> None:
         from guardian.dictation import clean_transcript

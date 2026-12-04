@@ -11,6 +11,7 @@ temporaire de l'application et il est effacé après transcription.
 
 from __future__ import annotations
 
+import re
 import shutil
 import struct
 import subprocess
@@ -558,13 +559,128 @@ def note_invocation(message: str) -> None:
         pass
 
 
-def clean_transcript(text: str, punctuate: bool = True) -> str:
-    """Remet une majuscule initiale et un point final, sans rien inventer d'autre."""
-    cleaned = " ".join(text.split()).strip()
+#: Ponctuation **dictée à voix haute**, du plus long au plus court.
+SPOKEN_PUNCTUATION: tuple[tuple[str, str], ...] = (
+    ("un point d'interrogation", "?"),
+    ("un point d’interrogation", "?"),
+    ("point d'interrogation", "?"),
+    ("point d’interrogation", "?"),
+    ("point d interrogation", "?"),
+    ("un point d'exclamation", "!"),
+    ("un point d’exclamation", "!"),
+    ("point d'exclamation", "!"),
+    ("point d’exclamation", "!"),
+    ("point d exclamation", "!"),
+    ("ouvrez la parenthèse", "("),
+    ("ouvre la parenthèse", "("),
+    ("parenthèse ouvrante", "("),
+    ("fermez la parenthèse", ")"),
+    ("ferme la parenthèse", ")"),
+    ("parenthèse fermante", ")"),
+    ("ouvrez les guillemets", "«"),
+    ("fermez les guillemets", "»"),
+    ("retour à la ligne", "\n"),
+    ("nouvelle ligne", "\n"),
+    ("à la ligne", "\n"),
+    ("un point-virgule", ";"),
+    ("point-virgule", ";"),
+    ("point virgule", ";"),
+    ("deux-points", ":"),
+    ("deux points", ":"),
+    ("un point final", "."),
+    ("point final", "."),
+    ("une virgule", ","),
+    ("virgule", ","),
+    # « point » seul est traité plus bas, avec un garde-fou sur le mot suivant.
+)
+
+#: Expressions où « point » n'est pas une ponctuation : on n'y touche pas.
+#: Les formes ponctuelles (« point-virgule », « point d'interrogation »…)
+#: n'y figurent pas : la liste ci-dessus les traite avant « point ».
+POINT_EXCEPTIONS: tuple[str, ...] = (
+    "point de vue", "au point", "point fort", "point faible", "point commun",
+    "point mort", "point de départ", "point d'eau", "point d’eau",
+    "point sensible", "mise au point", "point info",
+)
+
+_SENTENCE_START = re.compile(r"(^|[.!?]\s+|\n\s*)([a-zà-öø-ÿ])")
+
+#: « point » isolé : suivi d'un mot qui en fait un nom commun, on n'y touche pas.
+_POINT_ONLY_RE = re.compile(
+    r"\s*\bpoint\b"
+    r"(?!\s+(?:à|a|de|du|des|dans|sur|sous|avec|sans|pour|par|que|qui|où|ou|si|en"
+    r"|le|la|les|l|un|une|mon|ton|son|notre|votre|ce|cette|ces|est|sera|reste"
+    r"|important|clé|clef|faible|fort|commun|mort|sensible|cardinal)\b)\s*",
+    re.IGNORECASE,
+)
+#: Espace insécable avant la ponctuation double, comme le veut le français.
+_DOUBLE_SPACED = ";:!?"
+
+
+def _normalize_spacing(text: str) -> str:
+    """Espaces français : rien avant . et ,, insécable avant ; : ! ?, un après."""
+    result = re.sub(r"[ \t]+([.,])", r"\1", text)
+    # Espace insécable avant la ponctuation double, qu'elle soit déjà espacée ou non.
+    result = re.sub(r"[ \t]+([;:!?»])", "\u00a0\\1", result)
+    result = re.sub(r"(?<=[^\s\n])([;:!?»])", "\u00a0\\1", result)
+    result = re.sub(r"«[ \t]*", "«\u00a0", result)
+    result = re.sub(r"([,;:!?”])(?=[^\s\d])", r"\1 ", result)
+    result = re.sub(r"\.(?=[A-Za-zÀ-ÖØ-öø-ÿ])", ". ", result)
+    result = re.sub(r"[ \t]{2,}", " ", result)
+    result = re.sub(r" *\n *", "\n", result)
+    return result.strip()
+
+
+def spoken_punctuation_to_symbols(text: str) -> str:
+    """Transforme la ponctuation dictée (« virgule », « point »…) en signes."""
+    result = str(text or "")
+    # 1. Mettre de côté les expressions figées, pour ne pas casser leur sens.
+    for index, protected in enumerate(POINT_EXCEPTIONS):
+        result = re.sub(
+            r"\b" + re.escape(protected) + r"\b",
+            f"\x00{index}\x00",
+            result,
+            flags=re.IGNORECASE,
+        )
+    # 2. Les formes les plus longues d'abord : « point final » avant « point ».
+    for spoken, symbol in SPOKEN_PUNCTUATION:
+        result = re.sub(
+            r"\s*\b" + re.escape(spoken) + r"\b\s*",
+            lambda _match, sign=symbol: sign,
+            result,
+            flags=re.IGNORECASE,
+        )
+    # 3. « point » seul, mais pas dans « un point à voir », « un point de plus »…
+    result = _POINT_ONLY_RE.sub(". ", result)
+    # 3. Restituer les expressions protégées.
+    for index, protected in enumerate(POINT_EXCEPTIONS):
+        result = result.replace(f"\x00{index}\x00", protected)
+    return _normalize_spacing(result)
+
+
+def _capitalize_sentences(text: str) -> str:
+    """Majuscule en début de phrase, y compris après un point dicté."""
+    return _SENTENCE_START.sub(
+        lambda match: match.group(1) + match.group(2).upper(), text
+    )
+
+
+def clean_transcript(
+    text: str, punctuate: bool = True, spoken_punctuation: bool = True
+) -> str:
+    """Nettoie la transcription : ponctuation dictée, majuscules, point final.
+
+    Rien n'est inventé : seuls les mots de ponctuation réellement prononcés
+    deviennent des signes, et un point final n'est ajouté qu'en l'absence de
+    ponctuation terminale.
+    """
+    cleaned = " ".join(str(text or "").split()).strip()
     if not cleaned:
         return ""
+    if spoken_punctuation:
+        cleaned = spoken_punctuation_to_symbols(cleaned)
     if punctuate:
-        cleaned = cleaned[0].upper() + cleaned[1:]
+        cleaned = _capitalize_sentences(cleaned)
         if cleaned[-1] not in ".!?…":
             cleaned += "."
     return cleaned
@@ -711,7 +827,8 @@ def dictate(
             audio_seconds=audio_seconds,
         )
     punctuate = bool(setting("punctuate", True))
-    cleaned = clean_transcript(text, punctuate)
+    spoken_punctuation = bool(setting("spoken_punctuation", True))
+    cleaned = clean_transcript(text, punctuate, spoken_punctuation)
     note_invocation(f"transcription ok ({len(cleaned)} caractères)")
     bubble.update(cleaned[:160], title="Dictée terminée", timeout_ms=6000)
     return DictationResult(

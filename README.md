@@ -117,7 +117,7 @@ linux-guardian/
 ├── config/default.toml             # configuration de référence commentée
 ├── systemd/linux-guardian.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
-├── tests/                          # 159 tests unitaires
+├── tests/                          # 165 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
 ├── README.md
 └── docs/COMMANDES.md
@@ -280,7 +280,9 @@ Deux règles internes, apprises à la dure : le rechargement passe par `org.gnom
 
 Même réglage dans **Préférences → Voix et dictée → Combinaison de dictée** (liste proposée avec « libre / pris », ou saisie libre `Super + H`, `Ctrl+Alt+D`). Les combinaisons déjà utilisées par GNOME sont refusées avant toute écriture.
 
-**Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Linux Guardian. Sinon le texte reste affiché pour copie manuelle.
+**Ponctuation dictée** : les mots prononcés deviennent des signes — « virgule » `,`, « point » `.`, « point final » `.`, « point d'interrogation » `?`, « point d'exclamation » `!`, « point-virgule » `;`, « deux points » `:`, « ouvrez/fermez la parenthèse » `( )`, « ouvrez/fermez les guillemets » `« »`, « nouvelle ligne » retour à la ligne — avec les espaces insécables du français et une majuscule en début de phrase. Les expressions figées sont épargnées : « un point de vue », « au point », « il reste un point à voir ». Réglage : `dictation.spoken_punctuation` (défaut `true`).
+
+**Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Linux Guardian. Sinon le texte reste affiché pour copie manuelle. Le contrôle porte sur le **nom de l'application**, jamais sur le titre : un terminal affichant « >> Linux Guardian system monitor » ou un onglet Firefox « Linux Guardian - GitHub » restent utilisables.
 
 **Où le texte arrive réellement** (AT-SPI, sans injecter de frappes clavier) :
 
@@ -343,7 +345,7 @@ Tout se règle sans éditer un fichier : menu **⋮ → Préférences…** (ou `
 | Général | fréquence de surveillance, intervalle des mesures, conservation de l'historique |
 | Protection | corrections automatiques, mode simulation (DRY RUN), temporisation des alertes |
 | Seuils d'alerte | mémoire, swap, processeur (l'avertissement reste toujours sous le seuil critique) |
-| **Voix et dictée** | annonces vocales, gravité minimale, débit, volume, quota horaire, bulle de dictée, écriture AT-SPI, ponctuation, silence de fin, plafond |
+| **Voix et dictée** | annonces vocales, gravité minimale, débit, volume, quota horaire, bulle de dictée, écriture AT-SPI, ponctuation dictée, lecture de la transcription, silence de fin, plafond |
 | Assistant IA | activation, assistant utilisé, fenêtre d'historique, délai, lecture du résumé |
 
 Chaque changement est enregistré immédiatement dans `~/.config/linux-guardian/config.toml`. Une valeur incohérente est **refusée** (l'avertissement mémoire à 95 % alors que le critique est à 93 %) et la configuration reste intacte. La page Voix contient aussi trois outils : **tester la voix**, **installer/retirer le raccourci Super + T**, et l'état de zram.
@@ -462,7 +464,7 @@ linux-guardian timeline --minutes 30
 cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
-159 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
+165 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
 
 Aucun test ne sature réellement la mémoire : les situations critiques utilisent des instantanés synthétiques.
 
@@ -476,7 +478,7 @@ Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contri
 
 ```bash
 git clone <votre-dépôt> linux-guardian && cd linux-guardian
-PYTHONPATH=. python3 -m unittest discover -s tests -v    # 159 tests, aucun privilège
+PYTHONPATH=. python3 -m unittest discover -s tests -v    # 165 tests, aucun privilège
 ```
 
 Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.

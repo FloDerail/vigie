@@ -169,6 +169,35 @@ def active_app() -> tuple[str, str]:
     return app_name, window_name
 
 
+#: Applications qui sont nous (identifiant D-Bus et noms usuels) : l'écriture
+#: y est refusée. Aucun titre de fenêtre n'entre dans ce test : « Linux Guardian
+#: - GitHub » dans Firefox est une page web, pas notre fenêtre.
+OWN_APPS: tuple[str, ...] = ("linux-guardian", "linux guardian", "linuxguardian")
+
+#: Émulateurs de terminal : jamais notre fenêtre, même si leur titre cite le
+#: logiciel (un terminal peut afficher « >> Linux Guardian system monitor »).
+TERMINAL_APPS: tuple[str, ...] = (
+    "gnome-terminal", "konsole", "kgx", "gnome-console", "xterm", "tilix",
+    "alacritty", "kitty", "wezterm", "terminology", "guake", "terminator",
+    "xfce4-terminal", "mate-terminal", "lxterminal", "urxvt", "foot",
+    "ptyxis", "console", "tabby", "hyper",
+)
+
+
+def is_own_window(app_name: str = "", window_name: str = "") -> bool:
+    """La fenêtre active est-elle une fenêtre de Linux Guardian ?
+
+    Seul le **nom d'application** désigne vraiment notre logiciel : un titre de
+    fenêtre n'est qu'un texte. Un terminal affichant « >> Linux Guardian system
+    monitor », ou un onglet Firefox intitulé « Linux Guardian - GitHub », doivent
+    rester utilisables.
+    """
+    app = (app_name or "").strip().lower().replace(" ", "").replace("_", "")
+    if any(alias.replace(" ", "") in app for alias in TERMINAL_APPS):
+        return False
+    return any(alias.replace(" ", "") in app for alias in OWN_APPS)
+
+
 def find_target() -> tuple[TypingTarget, Atspi.Accessible | None]:
     """Repère le champ éditable qui a le focus dans la fenêtre active."""
     if not accessibility_active():
@@ -184,7 +213,7 @@ def find_target() -> tuple[TypingTarget, Atspi.Accessible | None]:
 
     if frame is None:
         return TypingTarget(False, detail="aucune fenêtre active détectée"), None
-    if "linux guardian" in app_name.lower() or "linux guardian" in window_name.lower():
+    if is_own_window(app_name, window_name):
         return (
             TypingTarget(False, app_name, window_name, detail="fenêtre Linux Guardian : écriture refusée"),
             None,

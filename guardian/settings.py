@@ -286,6 +286,14 @@ SETTINGS: tuple[Setting, ...] = (
         step=30,
     ),
     Setting(
+        key="dictation.spoken_punctuation",
+        label="Ponctuation dictée (virgule, point, point d'interrogation…)",
+        kind=BOOL,
+        default=True,
+        group="voice",
+        help="Les mots de ponctuation prononcés deviennent des signes ; « point de vue » reste intact.",
+    ),
+    Setting(
         key="dictation.speak_transcript",
         label="Lire la transcription à voix haute",
         kind=BOOL,
