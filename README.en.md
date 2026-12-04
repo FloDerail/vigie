@@ -31,7 +31,7 @@ systemctl --user enable --now vigie.service
 vigie check
 
 # 2. From the sources, no root at all
-git clone <your-repo> vigie && cd vigie
+git clone https://github.com/FloDerail/vigie && cd vigie
 ./install.sh --dry-run     # show every change first
 ./install.sh
 ```

@@ -5,7 +5,7 @@
 Vigie observe en continu la mémoire, le swap, le processeur, le GPU Intel, les écrans, le stockage et les applications critiques (navigateurs, éditeurs, montage vidéo). Il alerte avant la saturation, n'applique que des corrections sans risque, et conserve une chronologie détaillée pour comprendre les blocages.
 
 ```bash
-git clone <votre-dépôt> vigie && cd vigie
+git clone https://github.com/FloDerail/vigie && cd vigie
 ./install.sh --dry-run     # vérifier ce qui serait fait
 ./install.sh               # installer (aucun privilège administrateur)
 vigie dashboard
@@ -36,7 +36,7 @@ vigie dashboard
 | Boîte noire | Une ligne JSON toutes les 5 s sur disque (mémoire, swap, PSI, charge, 3 plus gros processus) : après un gel complet, `vigie blackbox --report` dit **quand** la machine a cessé de répondre et **dans quel état** |
 | Alerte avant le gel | Plusieurs signaux faibles (swap saturé + pression mémoire + disque lent + mémoire quasi nulle) déclenchent **une** alerte claire, avec les coupables nommés |
 | Voix | Annonces vocales d'alertes (speech-dispatcher) |
-| Dictée vocale | Assurée par **[Plume](../plume)**, application séparée : parole → texte écrit dans n'importe quelle fenêtre |
+| Dictée vocale | Assurée par **[Plume](https://github.com/FloDerail/plume)**, application séparée : parole → texte écrit dans n'importe quelle fenêtre |
 | IA | Analyse du diagnostic par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini, Ollama) |
 | Historique | SQLite local, rapports JSON et HTML anonymisés |
 
@@ -134,7 +134,7 @@ vigie/
 ## 4. Installation
 
 ```bash
-git clone <votre-dépôt> vigie && cd vigie
+git clone https://github.com/FloDerail/vigie && cd vigie
 ./install.sh                 # installation utilisateur complète
 ./install.sh --dry-run       # montre ce qui serait fait
 ./install.sh --no-service    # sans service systemd
@@ -483,7 +483,7 @@ Aucun test n'écrit dans votre configuration réelle : les réglages sont vérif
 Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contributions sont bienvenues : ouvrez une *issue* pour décrire un blocage ou un faux positif, une *pull request* pour un correctif. Deux règles non négociables pour toute contribution : aucune action destructive automatique, et toute nouvelle capacité de surveillance documentée dans `README.md` et `docs/COMMANDES.md`.
 
 ```bash
-git clone <votre-dépôt> vigie && cd vigie
+git clone https://github.com/FloDerail/vigie && cd vigie
 PYTHONPATH=. python3 -m unittest discover -s tests -v    # 104 tests, aucun privilège
 ```
 
