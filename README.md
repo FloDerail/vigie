@@ -1,6 +1,6 @@
 # Vigie
 
-**Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur un Lenovo ThinkPad E16 Gen 3 (Intel Core Ultra 5 226V, Intel Arc 130V, 16 Gio, Ubuntu 24.04/Zorin OS 18.2, GNOME 46, Wayland, trois écrans).
+**Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur sur Ubuntu 24.04/Zorin OS 18.2, GNOME 46, Wayland).
 
 Vigie observe en continu la mémoire, le swap, le processeur, le GPU Intel, les écrans, le stockage et les applications critiques (navigateurs, éditeurs, montage vidéo). Il alerte avant la saturation, n'applique que des corrections sans risque, et conserve une chronologie détaillée pour comprendre les blocages.
 
