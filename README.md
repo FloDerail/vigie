@@ -1,14 +1,14 @@
-# Linux Guardian
+# Vigie
 
 **Surveillance, diagnostic et protection d'un poste Linux** — Python 3, GTK 4 / libadwaita, systemd utilisateur, testé sur un Lenovo ThinkPad E16 Gen 3 (Intel Core Ultra 5 226V, Intel Arc 130V, 16 Gio, Ubuntu 24.04/Zorin OS 18.2, GNOME 46, Wayland, trois écrans).
 
-Linux Guardian observe en continu la mémoire, le swap, le processeur, le GPU Intel, les écrans, le stockage et les applications critiques (navigateurs, éditeurs, montage vidéo). Il alerte avant la saturation, n'applique que des corrections sans risque, et conserve une chronologie détaillée pour comprendre les blocages.
+Vigie observe en continu la mémoire, le swap, le processeur, le GPU Intel, les écrans, le stockage et les applications critiques (navigateurs, éditeurs, montage vidéo). Il alerte avant la saturation, n'applique que des corrections sans risque, et conserve une chronologie détaillée pour comprendre les blocages.
 
 ```bash
-git clone <votre-dépôt> linux-guardian && cd linux-guardian
+git clone <votre-dépôt> vigie && cd vigie
 ./install.sh --dry-run     # vérifier ce qui serait fait
 ./install.sh               # installer (aucun privilège administrateur)
-linux-guardian dashboard
+vigie dashboard
 ```
 
 | | |
@@ -81,11 +81,11 @@ linux-guardian dashboard
 ## 3. Architecture
 
 ```
-linux-guardian/
+vigie/
 ├── bin/
-│   ├── linux-guardian              # lanceur CLI
-│   └── linux-guardian-dashboard    # lanceur graphique
-├── guardian/
+│   ├── vigie              # lanceur CLI
+│   └── vigie-dashboard    # lanceur graphique
+├── vigie/
 │   ├── monitoring/                 # capteurs
 │   │   ├── memory.py               # RAM, swap, PSI, OOM
 │   │   ├── cpu.py                  # charge, fréquences, thermique, throttling
@@ -115,7 +115,7 @@ linux-guardian/
 │   ├── daemon.py                   # boucle de surveillance
 │   └── cli.py                      # commandes
 ├── config/default.toml             # configuration de référence commentée
-├── systemd/linux-guardian.service  # service utilisateur durci
+├── systemd/vigie.service  # service utilisateur durci
 ├── share/                          # icône + entrée de menu
 ├── tests/                          # 165 tests unitaires
 ├── install.sh / uninstall.sh / update.sh
@@ -123,7 +123,7 @@ linux-guardian/
 └── docs/COMMANDES.md
 ```
 
-**Flux :** `MonitorEngine.collect()` → `Snapshot` → `RuleEngine.evaluate()` → alertes → SQLite + notifications ; état publié dans `~/.local/state/linux-guardian/state.json` pour le tableau de bord (qui sait aussi fonctionner sans démon).
+**Flux :** `MonitorEngine.collect()` → `Snapshot` → `RuleEngine.evaluate()` → alertes → SQLite + notifications ; état publié dans `~/.local/state/vigie/state.json` pour le tableau de bord (qui sait aussi fonctionner sans démon).
 
 **Empreinte :** 20–25 Mio de RSS, cadence 5 s (2 s en anomalie), échantillons toutes les 30 s, `MemoryMax=256M` et `CPUQuota=20%` imposés par systemd.
 
@@ -132,7 +132,7 @@ linux-guardian/
 ## 4. Installation
 
 ```bash
-git clone <votre-dépôt> linux-guardian && cd linux-guardian
+git clone <votre-dépôt> vigie && cd vigie
 ./install.sh                 # installation utilisateur complète
 ./install.sh --dry-run       # montre ce qui serait fait
 ./install.sh --no-service    # sans service systemd
@@ -148,16 +148,16 @@ Aucun privilège administrateur. Crée :
 
 | Chemin | Rôle |
 |---|---|
-| `~/.config/linux-guardian/config.toml` | configuration |
-| `~/.local/share/linux-guardian/guardian.db` | historique SQLite |
-| `~/.local/share/linux-guardian/reports/` | rapports JSON/HTML |
-| `~/.local/share/linux-guardian/models/` | modèle vocal Vosk (66 Mio, hors ligne) |
-| `~/.local/share/linux-guardian/venv/` | environnement Python isolé (vosk) |
-| `~/.local/state/linux-guardian/` | journaux, état, sauvegardes |
-| `~/.local/bin/linux-guardian*` | lanceurs |
+| `~/.config/vigie/config.toml` | configuration |
+| `~/.local/share/vigie/vigie.db` | historique SQLite |
+| `~/.local/share/vigie/reports/` | rapports JSON/HTML |
+| `~/.local/share/vigie/models/` | modèle vocal Vosk (66 Mio, hors ligne) |
+| `~/.local/share/vigie/venv/` | environnement Python isolé (vosk) |
+| `~/.local/state/vigie/` | journaux, état, sauvegardes |
+| `~/.local/bin/vigie*` | lanceurs |
 | `~/.local/share/applications/…desktop` | entrée de menu + actions rapides |
-| `~/.local/share/icons/…/linux-guardian.svg` | icône (barre des tâches) |
-| `~/.config/systemd/user/linux-guardian.service` | service de session |
+| `~/.local/share/icons/…/vigie.svg` | icône (barre des tâches) |
+| `~/.config/systemd/user/vigie.service` | service de session |
 
 L'icône est épinglée dans la barre des tâches : clic gauche = tableau de bord, clic droit = rapport de diagnostic ou mode simulation.
 
@@ -178,23 +178,23 @@ L'icône est épinglée dans la barre des tâches : clic gauche = tableau de bor
 | **Terminer** | SIGTERM | fermeture propre : l'application peut sauvegarder |
 | **Forcer** | SIGKILL | arrêt immédiat, **données non sauvegardées perdues** |
 
-Confirmation obligatoire. Refus systématiques : PID 1, threads du noyau, `systemd`, `gnome-shell`, `mutter`, `Xorg`/`Xwayland`, bus D-Bus, PipeWire, GDM, les parents de Linux Guardian, lui-même, **Drift**, et tout processus en état `D`. Chaque arrêt est journalisé (`actions`).
+Confirmation obligatoire. Refus systématiques : PID 1, threads du noyau, `systemd`, `gnome-shell`, `mutter`, `Xorg`/`Xwayland`, bus D-Bus, PipeWire, GDM, les parents de Vigie, lui-même, **Drift**, et tout processus en état `D`. Chaque arrêt est journalisé (`actions`).
 
 ### Libérer de la mémoire
 
-Le cache de pages n'est pas de la mémoire perdue : Linux le rend instantanément. `drop_caches` dégrade les performances et n'est **jamais** exécuté. Les actions proposées ne touchent qu'aux fichiers de Linux Guardian ; les vrais leviers sont la fermeture d'applications et zram (désormais installé).
+Le cache de pages n'est pas de la mémoire perdue : Linux le rend instantanément. `drop_caches` dégrade les performances et n'est **jamais** exécuté. Les actions proposées ne touchent qu'aux fichiers de Vigie ; les vrais leviers sont la fermeture d'applications et zram (désormais installé).
 
 ### Swap saturé : diagnostic, pas de « vidage permanent »
 
-Un swap plein n'est pas réglable à un pourcentage : il contient des pages réellement sorties de la RAM. Le vider (`swapoff`) oblige à les relire **en mémoire vive** ; si la RAM libre manque, la machine part en boucle d'échange et fige — le blocage même que Linux Guardian doit prévenir. Il n'existe donc aucun réglage qui maintienne durablement le swap à 50 % : les pages reviennent au premier manque de RAM.
+Un swap plein n'est pas réglable à un pourcentage : il contient des pages réellement sorties de la RAM. Le vider (`swapoff`) oblige à les relire **en mémoire vive** ; si la RAM libre manque, la machine part en boucle d'échange et fige — le blocage même que Vigie doit prévenir. Il n'existe donc aucun réglage qui maintienne durablement le swap à 50 % : les pages reviennent au premier manque de RAM.
 
-`linux-guardian swap` répond aux trois questions utiles :
+`vigie swap` répond aux trois questions utiles :
 
 ```bash
-linux-guardian swap                 # occupation, appareils, qui occupe le swap
-linux-guardian swap --consumers 15  # classement complet des applications
-linux-guardian swap --drain         # simulation : montre la commande et refuse si c'est risqué
-sudo linux-guardian swap --drain --yes   # vidage réel, uniquement si le plan l'autorise
+vigie swap                 # occupation, appareils, qui occupe le swap
+vigie swap --consumers 15  # classement complet des applications
+vigie swap --drain         # simulation : montre la commande et refuse si c'est risqué
+sudo vigie swap --drain --yes   # vidage réel, uniquement si le plan l'autorise
 ```
 
 | Garantie | Détail |
@@ -226,7 +226,7 @@ Script réversible : `sudo bash scripts/setup-zram.sh --revert` retire zram et r
 
 **Niveau 3 — Récupération (restreinte)** : détection d'un processus bloqué (état `D`), sonde D-Bus fiable uniquement, arrêt propre sur confirmation, relance automatique désactivée par défaut. **Drift et GNOME Shell sont protégés dans le code.**
 
-Arrêt d'urgence des corrections : case « bouclier » du tableau de bord, ou `linux-guardian disable-corrections`.
+Arrêt d'urgence des corrections : case « bouclier » du tableau de bord, ou `vigie disable-corrections`.
 
 ---
 
@@ -234,7 +234,7 @@ Arrêt d'urgence des corrections : case « bouclier » du tableau de bord, ou `l
 
 - `journalctl -k` et `journalctl --user`, classification : `oom`, `gpu`, `wayland`, `display`, `disk`, `thermal`, `crash`, `suspend`, `memory` ;
 - déduplication par signature avec compteur d'occurrences ;
-- **chronologie fusionnée** : `linux-guardian timeline --minutes 30` ;
+- **chronologie fusionnée** : `vigie timeline --minutes 30` ;
 - **détection des arrêts non propres** (absence d'extinction systemd, session < 2 min) ;
 - rapports JSON/HTML **anonymisés** (URL, courriels, chemins personnels neutralisés).
 
@@ -244,7 +244,7 @@ Un gel total du noyau ne peut pas être corrigé par un service Python : il sert
 
 ## 8. Dictée vocale — comme Windows + H
 
-**Moteur installé** : Vosk, modèle français (`vosk-model-small-fr-0.22`, 66 Mio), dans `~/.local/share/linux-guardian/venv`. **100 % hors ligne** : l'audio ne quitte jamais la machine, le fichier temporaire est effacé.
+**Moteur installé** : Vosk, modèle français (`vosk-model-small-fr-0.22`, 66 Mio), dans `~/.local/share/vigie/venv`. **100 % hors ligne** : l'audio ne quitte jamais la machine, le fichier temporaire est effacé.
 
 | Élément | État |
 |---|---|
@@ -254,26 +254,26 @@ Un gel total du noyau ne peut pas être corrigé par un service Python : il sert
 | Raccourci | testé à l'installation (`shortcut --auto`), personnalisable ensuite |
 
 ```bash
-linux-guardian dictate                 # enregistre puis écrit dans le champ actif
-linux-guardian dictate --target        # quel champ recevrait le texte ?
-linux-guardian dictate --state         # micro, moteur, interpréteur
-linux-guardian dictate --ask --speak   # transcrit, interroge l'IA, prononce la réponse
+vigie dictate                 # enregistre puis écrit dans le champ actif
+vigie dictate --target        # quel champ recevrait le texte ?
+vigie dictate --state         # micro, moteur, interpréteur
+vigie dictate --ask --speak   # transcrit, interroge l'IA, prononce la réponse
 ```
 
 **Aucune durée imposée** : vous parlez aussi longtemps que vous voulez. L'écoute s'arrête d'elle-même **1,2 s après votre dernier mot** (`dictation.silence_seconds`), et abandonne si rien n'est dit pendant 8 s (`dictation.start_timeout_seconds`). Le seuil de parole est calibré sur le bruit ambiant de la pièce, sans réglage manuel. Un plafond de sécurité optionnel existe (`dictation.max_seconds`, `0` = aucune limite).
 
 **Bulle d'état** : dès le raccourci, une petite bulle apparaît **au centre, en bas de l'écran principal** (`dictation.bubble_anchor = "bas"`, ou `"haut"`), et la transcription **s'affiche au fil de l'eau** — « « bonjour ceci est un test » » — puis le texte final. La reconnaissance est continue : le fichier audio n'est plus décodé une seconde fois après l'arrêt.
 
-C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Linux Guardian retombe automatiquement sur une notification native.
+C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Vigie retombe automatiquement sur une notification native.
 
-**Changer de raccourci** : une combinaison peut être refusée par GNOME même absente de ses schémas, parce qu'une autre application la garde — le journal affiche alors `Failed to grab accelerator`. Linux Guardian rechargera le service par sa cible systemd, puis relira le journal pour **vérifier la capture réelle** avant d'annoncer que c'est prêt.
+**Changer de raccourci** : une combinaison peut être refusée par GNOME même absente de ses schémas, parce qu'une autre application la garde — le journal affiche alors `Failed to grab accelerator`. Vigie rechargera le service par sa cible systemd, puis relira le journal pour **vérifier la capture réelle** avant d'annoncer que c'est prêt.
 
 ```bash
-linux-guardian shortcut --auto                 # essaie les combinaisons et garde la première qui marche
-linux-guardian shortcut --suggestions          # combinaisons proposées, conflits GNOME affichés
-linux-guardian shortcut --check "Super + H"    # conflit connu, sans installer
-linux-guardian shortcut --set "Ctrl + Alt + D" # installer et vérifier la capture
-linux-guardian shortcut --diagnose             # service, capture, micro, moteur, commande
+vigie shortcut --auto                 # essaie les combinaisons et garde la première qui marche
+vigie shortcut --suggestions          # combinaisons proposées, conflits GNOME affichés
+vigie shortcut --check "Super + H"    # conflit connu, sans installer
+vigie shortcut --set "Ctrl + Alt + D" # installer et vérifier la capture
+vigie shortcut --diagnose             # service, capture, micro, moteur, commande
 ```
 
 Deux règles internes, apprises à la dure : le rechargement passe par `org.gnome.SettingsDaemon.MediaKeys.target` (l'unité refuse `start`/`stop` manuels) et **on ne tue jamais `gsd-media-keys`** — `Restart=on-failure` ne relance pas un arrêt propre, ce qui couperait volume, luminosité et tous les raccourcis de la session.
@@ -282,7 +282,7 @@ Même réglage dans **Préférences → Voix et dictée → Combinaison de dict�
 
 **Ponctuation dictée** : les mots prononcés deviennent des signes — « virgule » `,`, « point » `.`, « point final » `.`, « point d'interrogation » `?`, « point d'exclamation » `!`, « point-virgule » `;`, « deux points » `:`, « ouvrez/fermez la parenthèse » `( )`, « ouvrez/fermez les guillemets » `« »`, « nouvelle ligne » retour à la ligne — avec les espaces insécables du français et une majuscule en début de phrase. Les expressions figées sont épargnées : « un point de vue », « au point », « il reste un point à voir ». Réglage : `dictation.spoken_punctuation` (défaut `true`).
 
-**Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Linux Guardian. Sinon le texte reste affiché pour copie manuelle. Le contrôle porte sur le **nom de l'application**, jamais sur le titre : un terminal affichant « >> Linux Guardian system monitor » ou un onglet Firefox « Linux Guardian - GitHub » restent utilisables.
+**Sécurité de l'écriture** : le texte n'est inséré que si un champ éditable a réellement le focus dans la fenêtre active ; jamais dans un champ deviné, jamais dans Vigie. Sinon le texte reste affiché pour copie manuelle. Le contrôle porte sur le **nom de l'application**, jamais sur le titre : un terminal affichant « >> Vigie system monitor » ou un onglet Firefox « Vigie - GitHub » restent utilisables.
 
 **Où le texte arrive réellement** (AT-SPI, sans injecter de frappes clavier) :
 
@@ -300,14 +300,14 @@ Même réglage dans **Préférences → Voix et dictée → Combinaison de dict�
 sudo apt install ydotool                 # paquet officiel Ubuntu/Zorin
 sudo bash scripts/setup-ydotool.sh       # règle udev « uaccess » : accès à /dev/uinput
                                          # pour l'utilisateur de la session locale SEULEMENT
-linux-guardian inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
+vigie inject "test d'écriture" --delay 5   # vérifier : 5 s pour cliquer dans la cible
 ```
 
-Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Linux Guardian et le texte est borné à 4 000 caractères. `ydotool 0.1.8` frappe en **table américaine** : sur un clavier français, « é » devient « 2 » et « a » devient « q ». `keymap.py` lit donc la disposition réelle (`xmodmap -pke`) et **traduit le texte** avant de le transmettre par stdin à `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q`, « B » → `B`, les lettres à touche morte (ê, â, ë, ï…) sont composées touche morte + lettre, et `— … ’ « »` sont remplacés par `- ... ' " "`. Vérifié sur cette machine : « Voilà l'été à Zürich, garçon ! » ressort **exactement** ainsi dans un éditeur.
+Aucun `sudo` permanent n'est accordé à `ydotool` (cela reviendrait à donner le contrôle complet du clavier, y compris pour taper dans une invite de mot de passe) : l'accès vient d'une règle udev `TAG+="uaccess"`, révocable par `sudo bash scripts/setup-ydotool.sh --revert`. L'injection est refusée dans les fenêtres de Vigie et le texte est borné à 4 000 caractères. `ydotool 0.1.8` frappe en **table américaine** : sur un clavier français, « é » devient « 2 » et « a » devient « q ». `keymap.py` lit donc la disposition réelle (`xmodmap -pke`) et **traduit le texte** avant de le transmettre par stdin à `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q`, « B » → `B`, les lettres à touche morte (ê, â, ë, ï…) sont composées touche morte + lettre, et `— … ’ « »` sont remplacés par `- ... ' " "`. Vérifié sur cette machine : « Voilà l'été à Zürich, garçon ! » ressort **exactement** ainsi dans un éditeur.
 
 Deux limites assumées, signalées dans le message de résultat : les caractères qui exigent **AltGr** (`€ @ # { } | ~`) sont écrits en toutes lettres (« euros », « arobase »…) et les **majuscules accentuées** (`É À Ç Ê`) passent par la lettre nue (`E A C E`). Désactivable par `dictation.keyboard_injection = false`.
 
-**La dictée parle et écrit** : après la transcription, `delivery.py` écrit le texte (AT-SPI, puis clavier si l'application n'expose aucun champ) **et** le prononce avec la voix configurée dans `[voice]` (langue, débit, volume). L'écriture et la parole sont indépendantes : si un éditeur refuse le texte, la phrase est quand même lue, et inversement. Réglages : `dictation.speak_transcript` (défaut `true`, case « Lire la transcription à voix haute ») et `dictation.type_into_field`. Le fichier d'état `VOICE_DISABLED` ne coupe que les annonces d'alertes, pas la lecture d'une dictée. Dans le tableau de bord, la livraison a lieu pendant que la fenêtre visée a encore le focus : aucune fenêtre de Linux Guardian ne le vole.
+**La dictée parle et écrit** : après la transcription, `delivery.py` écrit le texte (AT-SPI, puis clavier si l'application n'expose aucun champ) **et** le prononce avec la voix configurée dans `[voice]` (langue, débit, volume). L'écriture et la parole sont indépendantes : si un éditeur refuse le texte, la phrase est quand même lue, et inversement. Réglages : `dictation.speak_transcript` (défaut `true`, case « Lire la transcription à voix haute ») et `dictation.type_into_field`. Le fichier d'état `VOICE_DISABLED` ne coupe que les annonces d'alertes, pas la lecture d'une dictée. Dans le tableau de bord, la livraison a lieu pendant que la fenêtre visée a encore le focus : aucune fenêtre de Vigie ne le vole.
 
 **Limites honnêtes** : les applications sans `EditableText` AT-SPI (certains terminaux, quelques applications Electron) ne reçoivent le texte que par l'injection clavier. Le raccourci `Voicy` (`<Super>0x1c`) trouvé sur votre système ne fonctionne pas — Voicy n'est pas installé.
 
@@ -318,10 +318,10 @@ Deux limites assumées, signalées dans le message de résultat : les caractère
 Réutilise vos CLI déjà authentifiés (**aucune clé d'API stockée**) : Vibe/Mistral, Claude Code, Gemini CLI, Ollama en local.
 
 ```bash
-linux-guardian ai-providers
-linux-guardian ask "pourquoi ma session a-t-elle figé ?"
-linux-guardian ask --hours 12 --speak
-linux-guardian ask --print-prompt      # aperçu exact, rien n'est envoyé
+vigie ai-providers
+vigie ask "pourquoi ma session a-t-elle figé ?"
+vigie ask --hours 12 --speak
+vigie ask --print-prompt      # aperçu exact, rien n'est envoyé
 ```
 
 | Garantie | Détail |
@@ -348,22 +348,22 @@ Tout se règle sans éditer un fichier : menu **⋮ → Préférences…** (ou `
 | **Voix et dictée** | annonces vocales, gravité minimale, débit, volume, quota horaire, bulle de dictée, écriture AT-SPI, ponctuation dictée, lecture de la transcription, silence de fin, plafond |
 | Assistant IA | activation, assistant utilisé, fenêtre d'historique, délai, lecture du résumé |
 
-Chaque changement est enregistré immédiatement dans `~/.config/linux-guardian/config.toml`. Une valeur incohérente est **refusée** (l'avertissement mémoire à 95 % alors que le critique est à 93 %) et la configuration reste intacte. La page Voix contient aussi trois outils : **tester la voix**, **installer/retirer le raccourci Super + T**, et l'état de zram.
+Chaque changement est enregistré immédiatement dans `~/.config/vigie/config.toml`. Une valeur incohérente est **refusée** (l'avertissement mémoire à 95 % alors que le critique est à 93 %) et la configuration reste intacte. La page Voix contient aussi trois outils : **tester la voix**, **installer/retirer le raccourci Super + T**, et l'état de zram.
 
 Les mêmes réglages existent en ligne de commande, pratique pour un serveur ou un script :
 
 ```bash
-linux-guardian settings                                   # tout afficher
-linux-guardian settings --json                             # sortie JSON
-linux-guardian settings --set voice.enabled=true voice.rate=-10 --restart
-linux-guardian settings --set dictation.silence_seconds=1.5
+vigie settings                                   # tout afficher
+vigie settings --json                             # sortie JSON
+vigie settings --set voice.enabled=true voice.rate=-10 --restart
+vigie settings --set dictation.silence_seconds=1.5
 ```
 
 Le service relit sa configuration au démarrage : `--restart` l'applique immédiatement.
 
 ---
 
-## 10. Configuration (`~/.config/linux-guardian/config.toml`)
+## 10. Configuration (`~/.config/vigie/config.toml`)
 
 | Clé | Défaut | Rôle |
 |---|---|---|
@@ -396,21 +396,21 @@ Le service relit sa configuration au démarrage : `--restart` l'applique immédi
 ## 11. Commandes principales
 
 ```bash
-linux-guardian status | check | dashboard
-linux-guardian processes [--limit 30]
-linux-guardian kill <PID> [--force] [--yes]
-linux-guardian updates [--json]
-linux-guardian free [--dry-run]
-linux-guardian swap [--drain [--yes]]
-linux-guardian events --severity warning
-linux-guardian timeline --minutes 60
-linux-guardian report --hours 24 --format html --open
-linux-guardian simulate | disable-corrections | enable-corrections
-linux-guardian settings [--set clé=valeur] [--restart]
-linux-guardian inject "texte" [--delay 5]
-linux-guardian dictate | shortcut --status
-linux-guardian ask "question" | ai-providers
-linux-guardian voice-test | voice-on | voice-off
+vigie status | check | dashboard
+vigie processes [--limit 30]
+vigie kill <PID> [--force] [--yes]
+vigie updates [--json]
+vigie free [--dry-run]
+vigie swap [--drain [--yes]]
+vigie events --severity warning
+vigie timeline --minutes 60
+vigie report --hours 24 --format html --open
+vigie simulate | disable-corrections | enable-corrections
+vigie settings [--set clé=valeur] [--restart]
+vigie inject "texte" [--delay 5]
+vigie dictate | shortcut --status
+vigie ask "question" | ai-providers
+vigie voice-test | voice-on | voice-off
 ```
 
 Détail complet : [`docs/COMMANDES.md`](docs/COMMANDES.md).
@@ -420,10 +420,10 @@ Détail complet : [`docs/COMMANDES.md`](docs/COMMANDES.md).
 ## 12. Validation longue durée
 
 ```bash
-systemctl --user status linux-guardian.service
-watch -n 30 'linux-guardian status'          # pendant 3 h minimum d'usage réel
-linux-guardian report --hours 6 --format html --open
-linux-guardian timeline --minutes 30
+systemctl --user status vigie.service
+watch -n 30 'vigie status'          # pendant 3 h minimum d'usage réel
+vigie report --hours 6 --format html --open
+vigie timeline --minutes 30
 ```
 
 À analyser : évolution mémoire/swap, croissance par application, erreurs `xe`, pression E/S, incidents OOM, arrêts non propres.
@@ -446,22 +446,22 @@ linux-guardian timeline --minutes 30
 
 | Symptôme | Solution |
 |---|---|
-| Service inactif | `journalctl --user -u linux-guardian.service -n 50 --no-pager` |
-| Aucune notification | `linux-guardian notify-test` |
-| Tableau de bord muet | `linux-guardian check` (GTK 4 + libadwaita) |
-| Dictée sans effet | `linux-guardian dictate --target` (champ détecté ?) puis `dictate --state` |
-| Raccourci inactif | `linux-guardian shortcut --diagnose`, puis `--auto` ; le journal nomme la touche refusée : `journalctl --user -u org.gnome.SettingsDaemon.MediaKeys` |
+| Service inactif | `journalctl --user -u vigie.service -n 50 --no-pager` |
+| Aucune notification | `vigie notify-test` |
+| Tableau de bord muet | `vigie check` (GTK 4 + libadwaita) |
+| Dictée sans effet | `vigie dictate --target` (champ détecté ?) puis `dictate --state` |
+| Raccourci inactif | `vigie shortcut --diagnose`, puis `--auto` ; le journal nomme la touche refusée : `journalctl --user -u org.gnome.SettingsDaemon.MediaKeys` |
 | Service de touches arrêté | `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys.target` (jamais `killall gsd-media-keys`) |
-| Savoir si le raccourci a agi | `~/.local/state/linux-guardian/dictation.log` (déclenchement, capture, transcription — sans le texte) |
-| Voix absente | `linux-guardian voice-test` (`spd-say` requis) |
-| Analyse IA en échec | `linux-guardian ai-providers`, puis `ask --print-prompt` |
+| Savoir si le raccourci a agi | `~/.local/state/vigie/dictation.log` (déclenchement, capture, transcription — sans le texte) |
+| Voix absente | `vigie voice-test` (`spd-say` requis) |
+| Analyse IA en échec | `vigie ai-providers`, puis `ask --print-prompt` |
 
 ---
 
 ## 15. Tests
 
 ```bash
-cd ~/linux-guardian && PYTHONPATH=. python3 -m unittest discover -s tests -v
+cd ~/vigie && PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 
 165 tests : configuration, base SQLite, détection de fuite, règles d'alerte, protections de récupération, nettoyage limité aux fichiers propres, classification des journaux, anonymisation, rendu HTML, pont IA, arrêt de processus (garde-fous, SIGTERM/SIGKILL), mises à jour (aucune installation), dictée (moteurs, ponctuation) et écriture AT-SPI (ciblage strict du focus), clavier (disposition AZERTY, accents, majuscules, remplacements) et livraison (écriture puis parole).
@@ -477,8 +477,8 @@ Aucun test n'écrit dans votre configuration réelle : les réglages sont vérif
 Distribué sous **GNU General Public License v3.0** (voir `LICENSE`). Les contributions sont bienvenues : ouvrez une *issue* pour décrire un blocage ou un faux positif, une *pull request* pour un correctif. Deux règles non négociables pour toute contribution : aucune action destructive automatique, et toute nouvelle capacité de surveillance documentée dans `README.md` et `docs/COMMANDES.md`.
 
 ```bash
-git clone <votre-dépôt> linux-guardian && cd linux-guardian
+git clone <votre-dépôt> vigie && cd vigie
 PYTHONPATH=. python3 -m unittest discover -s tests -v    # 165 tests, aucun privilège
 ```
 
-Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/linux-guardian/` et `~/.local/share/linux-guardian/`.
+Le projet n'envoie aucune donnée : pas de télémétrie, pas de compte, pas de clé d'API stockée. Les journaux et la base restent dans `~/.local/state/vigie/` et `~/.local/share/vigie/`.

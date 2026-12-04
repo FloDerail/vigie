@@ -17,7 +17,7 @@
 set -euo pipefail
 
 ZRAM_CONF="/etc/systemd/zram-generator.conf"
-SYSCTL_CONF="/etc/sysctl.d/99-linux-guardian-zram.conf"
+SYSCTL_CONF="/etc/sysctl.d/99-vigie-zram.conf"
 DRY_RUN=0
 REVERT=0
 
@@ -75,7 +75,7 @@ if [ "$DRY_RUN" -eq 1 ]; then
     echo "  [simulation] écriture de [zram0] zram-size = min(ram / 2, 8192), compression zstd"
 else
     cat > "$ZRAM_CONF" <<EOF
-# Géré par Linux Guardian — swap compressé en RAM.
+# Géré par Vigie — swap compressé en RAM.
 # Le swap disque reste déclaré en secours si la compression ne suffit pas.
 [zram0]
 zram-size = min(ram / 2, 8192)

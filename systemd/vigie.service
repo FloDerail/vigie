@@ -1,0 +1,40 @@
+[Unit]
+Description=Vigie — surveillance et protection du poste Linux
+Documentation=file:%h/vigie/README.md
+# Le service démarre avec la session utilisateur, sans privilège administrateur.
+After=graphical-session.target
+PartOf=graphical-session.target
+# Ne jamais abandonner les tentatives de redémarrage.
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+WorkingDirectory=%h/vigie
+ExecStart=%h/vigie/bin/vigie watch
+Restart=on-failure
+RestartSec=10
+# Priorité basse : Vigie ne doit jamais être une source de ralentissement.
+Nice=10
+IOSchedulingClass=idle
+# Budget de ressources strictement borné.
+MemoryMax=256M
+MemoryHigh=200M
+CPUQuota=20%
+TasksMax=64
+# Durcissement : aucun privilège supplémentaire, système en lecture seule.
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=%h/.config/vigie %h/.local/share/vigie %h/.local/state/vigie
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+# Surveillance uniquement : pas d'accès aux périphériques bruts.
+PrivateDevices=no
+
+[Install]
+WantedBy=graphical-session.target

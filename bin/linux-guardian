@@ -1,9 +1,0 @@
-#!/usr/bin/env bash
-# Lanceur en ligne de commande de Linux Guardian.
-set -euo pipefail
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-PROJECT_DIR="$(dirname "$SCRIPT_DIR")"
-
-export PYTHONPATH="${PROJECT_DIR}${PYTHONPATH:+:${PYTHONPATH}}"
-exec python3 -m guardian.cli "$@"

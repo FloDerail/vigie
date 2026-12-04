@@ -1,19 +1,19 @@
 #!/usr/bin/env bash
-# Installation de Linux Guardian dans le répertoire personnel.
+# Installation de Vigie dans le répertoire personnel.
 #
 # Aucun privilège administrateur n'est requis. Les seules modifications sont :
-#   * ~/.config/linux-guardian/config.toml        (configuration)
-#   * ~/.local/share/linux-guardian/              (base SQLite, rapports)
-#   * ~/.local/state/linux-guardian/              (journaux, état)
-#   * ~/.local/bin/linux-guardian[-dashboard]     (liens vers les lanceurs)
+#   * ~/.config/vigie/config.toml        (configuration)
+#   * ~/.local/share/vigie/              (base SQLite, rapports)
+#   * ~/.local/state/vigie/              (journaux, état)
+#   * ~/.local/bin/vigie[-dashboard]     (liens vers les lanceurs)
 #   * ~/.local/share/applications/…desktop        (entrée de menu)
-#   * ~/.config/systemd/user/linux-guardian.service (service utilisateur)
+#   * ~/.config/systemd/user/vigie.service (service utilisateur)
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/linux-guardian"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/linux-guardian"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/linux-guardian"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/vigie"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/vigie"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/vigie"
 BIN_DIR="$HOME/.local/bin"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -53,7 +53,7 @@ run() {
   fi
 }
 
-echo "==> Linux Guardian — installation"
+echo "==> Vigie — installation"
 echo "    projet      : $PROJECT_DIR"
 echo "    configuration : $CONFIG_DIR"
 echo "    données     : $DATA_DIR"
@@ -104,44 +104,44 @@ fi
 # --- 4. lanceurs -----------------------------------------------------------
 echo
 echo "==> Lanceurs"
-run chmod +x "$PROJECT_DIR/bin/linux-guardian" "$PROJECT_DIR/bin/linux-guardian-dashboard"
-run ln -sf "$PROJECT_DIR/bin/linux-guardian" "$BIN_DIR/linux-guardian"
-run ln -sf "$PROJECT_DIR/bin/linux-guardian-dashboard" "$BIN_DIR/linux-guardian-dashboard"
-echo "    $BIN_DIR/linux-guardian"
-echo "    $BIN_DIR/linux-guardian-dashboard"
+run chmod +x "$PROJECT_DIR/bin/vigie" "$PROJECT_DIR/bin/vigie-dashboard"
+run ln -sf "$PROJECT_DIR/bin/vigie" "$BIN_DIR/vigie"
+run ln -sf "$PROJECT_DIR/bin/vigie-dashboard" "$BIN_DIR/vigie-dashboard"
+echo "    $BIN_DIR/vigie"
+echo "    $BIN_DIR/vigie-dashboard"
 
 # --- 5. entrée de menu et icône -------------------------------------------
 echo
 echo "==> Entrée de menu GNOME et icône"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
 run mkdir -p "$APPLICATIONS_DIR" "$ICON_DIR"
-run cp "$PROJECT_DIR/share/icons/linux-guardian.svg" "$ICON_DIR/linux-guardian.svg"
-run chmod 644 "$ICON_DIR/linux-guardian.svg"
+run cp "$PROJECT_DIR/share/icons/vigie.svg" "$ICON_DIR/vigie.svg"
+run chmod 644 "$ICON_DIR/vigie.svg"
 if [ "$DRY_RUN" -eq 0 ]; then
   sed "s|@PROJECT_DIR@|$PROJECT_DIR|g" \
-      "$PROJECT_DIR/share/linux-guardian.desktop" > "$APPLICATIONS_DIR/linux-guardian.desktop"
+      "$PROJECT_DIR/share/vigie.desktop" > "$APPLICATIONS_DIR/vigie.desktop"
 else
-  echo "[simulation] génération de $APPLICATIONS_DIR/linux-guardian.desktop"
+  echo "[simulation] génération de $APPLICATIONS_DIR/vigie.desktop"
 fi
 if [ "$DRY_RUN" -eq 0 ]; then
   update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
   gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
 fi
-echo "    $APPLICATIONS_DIR/linux-guardian.desktop"
-echo "    $ICON_DIR/linux-guardian.svg"
+echo "    $APPLICATIONS_DIR/vigie.desktop"
+echo "    $ICON_DIR/vigie.svg"
 
 # --- 5 bis. épinglage dans la barre des tâches ----------------------------
 if [ "$NO_DOCK" -eq 1 ]; then
   echo "    barre des tâches : ignorée (--no-dock)"
 elif [ "$DRY_RUN" -eq 1 ]; then
-  echo "[simulation] épinglage de linux-guardian.desktop dans org.gnome.shell favorite-apps"
+  echo "[simulation] épinglage de vigie.desktop dans org.gnome.shell favorite-apps"
 else
   python3 - "$PROJECT_DIR" <<'PYTHON' || echo "    ⚠️  épinglage impossible (session GNOME non détectée)"
 import ast
 import subprocess
 import sys
 
-entry = "linux-guardian.desktop"
+entry = "vigie.desktop"
 try:
     current = subprocess.run(
         ["gsettings", "get", "org.gnome.shell", "favorite-apps"],
@@ -176,19 +176,19 @@ if [ "$NO_SERVICE" -eq 1 ]; then
 else
   echo "==> Service systemd utilisateur (aucun privilège administrateur)"
   run mkdir -p "$SYSTEMD_USER_DIR"
-  sed "s|%h/linux-guardian|$PROJECT_DIR|g; s|%h/|$HOME/|g" \
-      "$PROJECT_DIR/systemd/linux-guardian.service" > "$SYSTEMD_USER_DIR/linux-guardian.service.tmp"
-  run mv "$SYSTEMD_USER_DIR/linux-guardian.service.tmp" "$SYSTEMD_USER_DIR/linux-guardian.service"
+  sed "s|%h/vigie|$PROJECT_DIR|g; s|%h/|$HOME/|g" \
+      "$PROJECT_DIR/systemd/vigie.service" > "$SYSTEMD_USER_DIR/vigie.service.tmp"
+  run mv "$SYSTEMD_USER_DIR/vigie.service.tmp" "$SYSTEMD_USER_DIR/vigie.service"
   run systemctl --user daemon-reload
-  run systemctl --user enable linux-guardian.service
+  run systemctl --user enable vigie.service
   if [ "$DRY_RUN" -eq 0 ]; then
-    systemctl --user restart linux-guardian.service
+    systemctl --user restart vigie.service
     sleep 2
-    if systemctl --user is-active --quiet linux-guardian.service; then
+    if systemctl --user is-active --quiet vigie.service; then
       echo "    ✅ service actif et démarré avec la session"
     else
       echo "    ⚠️  le service n'est pas actif ; consultez :" >&2
-      echo "        journalctl --user -u linux-guardian.service -n 40 --no-pager" >&2
+      echo "        journalctl --user -u vigie.service -n 40 --no-pager" >&2
     fi
   fi
 fi
@@ -197,8 +197,8 @@ fi
 echo
 if [ "$NO_SHORTCUT" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
   echo "==> Raccourci de dictée (combinaison testée sur cette machine)"
-  "$PROJECT_DIR/bin/linux-guardian" shortcut --auto 2>/dev/null | sed 's/^/    /' || \
-    "$PROJECT_DIR/bin/linux-guardian" shortcut --set "Ctrl + Alt + H" 2>/dev/null | sed 's/^/    /' || true
+  "$PROJECT_DIR/bin/vigie" shortcut --auto 2>/dev/null | sed 's/^/    /' || \
+    "$PROJECT_DIR/bin/vigie" shortcut --set "Ctrl + Alt + H" 2>/dev/null | sed 's/^/    /' || true
 else
   echo "==> Raccourci de dictée : ignoré"
 fi
@@ -243,16 +243,16 @@ fi
 echo
 echo "==> Vérification de l'installation"
 if [ "$DRY_RUN" -eq 0 ]; then
-  "$PROJECT_DIR/bin/linux-guardian" check | sed 's/^/    /' || true
+  "$PROJECT_DIR/bin/vigie" check | sed 's/^/    /' || true
 else
-  echo "    [simulation] ./bin/linux-guardian check"
+  echo "    [simulation] ./bin/vigie check"
 fi
 
 echo
 echo "==> Terminé."
-echo "    Tableau de bord : linux-guardian dashboard   (ou menu Applications → Linux Guardian)"
-echo "    État            : linux-guardian status"
-echo "    Simulation      : linux-guardian simulate"
-echo "    Rapport         : linux-guardian report --format html --open"
-echo "    Réglages        : linux-guardian settings   (ou menu ⋮ → Préférences…)"
+echo "    Tableau de bord : vigie dashboard   (ou menu Applications → Vigie)"
+echo "    État            : vigie status"
+echo "    Simulation      : vigie simulate"
+echo "    Rapport         : vigie report --format html --open"
+echo "    Réglages        : vigie settings   (ou menu ⋮ → Préférences…)"
 echo "    Désinstallation : $PROJECT_DIR/uninstall.sh"

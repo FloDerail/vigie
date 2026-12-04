@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
-# Désinstallation de Linux Guardian.
+# Désinstallation de Vigie.
 #
 # Par défaut, les données (historique, rapports) sont CONSERVÉES.
 # Utilisez --purge pour les supprimer, --keep-service pour ne pas arrêter le service.
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/linux-guardian"
-DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/linux-guardian"
-STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/linux-guardian"
+CONFIG_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/vigie"
+DATA_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/vigie"
+STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/vigie"
 BIN_DIR="$HOME/.local/bin"
 APPLICATIONS_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 SYSTEMD_USER_DIR="${XDG_CONFIG_HOME:-$HOME/.config}/systemd/user"
@@ -34,26 +34,26 @@ run() {
   if [ "$DRY_RUN" -eq 1 ]; then echo "[simulation] $*"; else "$@"; fi
 }
 
-echo "==> Désinstallation de Linux Guardian"
+echo "==> Désinstallation de Vigie"
 
 if [ "$KEEP_SERVICE" -eq 0 ]; then
   echo "==> Arrêt du service utilisateur"
   if [ "$DRY_RUN" -eq 0 ]; then
-    systemctl --user stop linux-guardian.service 2>/dev/null || true
-    systemctl --user disable linux-guardian.service 2>/dev/null || true
-    rm -f "$SYSTEMD_USER_DIR/linux-guardian.service"
+    systemctl --user stop vigie.service 2>/dev/null || true
+    systemctl --user disable vigie.service 2>/dev/null || true
+    rm -f "$SYSTEMD_USER_DIR/vigie.service"
     systemctl --user daemon-reload 2>/dev/null || true
   else
-    echo "[simulation] systemctl --user stop/disable linux-guardian.service"
+    echo "[simulation] systemctl --user stop/disable vigie.service"
   fi
   echo "    service arrêté et désactivé"
 fi
 
 echo "==> Suppression des lanceurs, de l'entrée de menu et de l'icône"
 ICON_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor/scalable/apps"
-run rm -f "$BIN_DIR/linux-guardian" "$BIN_DIR/linux-guardian-dashboard"
-run rm -f "$APPLICATIONS_DIR/linux-guardian.desktop"
-run rm -f "$ICON_DIR/linux-guardian.svg"
+run rm -f "$BIN_DIR/vigie" "$BIN_DIR/vigie-dashboard"
+run rm -f "$APPLICATIONS_DIR/vigie.desktop"
+run rm -f "$ICON_DIR/vigie.svg"
 if [ "$DRY_RUN" -eq 0 ]; then
   update-desktop-database "$APPLICATIONS_DIR" >/dev/null 2>&1 || true
   gtk-update-icon-cache -f -t "${XDG_DATA_HOME:-$HOME/.local/share}/icons/hicolor" >/dev/null 2>&1 || true
@@ -63,19 +63,19 @@ echo "==> Retrait du raccourci de dictée"
 if [ "$DRY_RUN" -eq 1 ]; then
   echo "[simulation] retrait du raccourci Super+T"
 else
-  "$PROJECT_DIR/bin/linux-guardian" shortcut --remove >/dev/null 2>&1 || true
+  "$PROJECT_DIR/bin/vigie" shortcut --remove >/dev/null 2>&1 || true
   echo "    raccourci retiré (les autres raccourcis sont conservés)"
 fi
 
 echo "==> Retrait de la barre des tâches"
 if [ "$DRY_RUN" -eq 1 ]; then
-  echo "[simulation] retrait de linux-guardian.desktop de org.gnome.shell favorite-apps"
+  echo "[simulation] retrait de vigie.desktop de org.gnome.shell favorite-apps"
 else
   python3 - <<'PYTHON' || true
 import ast
 import subprocess
 
-entry = "linux-guardian.desktop"
+entry = "vigie.desktop"
 try:
     current = subprocess.run(
         ["gsettings", "get", "org.gnome.shell", "favorite-apps"],

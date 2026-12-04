@@ -1,11 +1,11 @@
-# Documentation des commandes — Linux Guardian
+# Documentation des commandes — Vigie
 
 Toutes les commandes fonctionnent **sans privilège administrateur**.
-Binaire : `linux-guardian` (installé dans `~/.local/bin`) ou `./bin/linux-guardian` depuis le projet.
+Binaire : `vigie` (installé dans `~/.local/bin`) ou `./bin/vigie` depuis le projet.
 
 ```bash
-linux-guardian --help            # aide générale
-linux-guardian <commande> --help # aide d'une commande
+vigie --help            # aide générale
+vigie <commande> --help # aide d'une commande
 ```
 
 ---
@@ -16,7 +16,7 @@ linux-guardian <commande> --help # aide d'une commande
 État courant : score de santé, facteurs dégradants, mémoire, swap, CPU, GPU, écrans, disque, applications gourmandes.
 
 ```bash
-linux-guardian status
+vigie status
 ```
 
 - Lit l'état publié par le démon s'il a moins de 30 secondes.
@@ -25,7 +25,7 @@ linux-guardian status
 Extrait :
 
 ```
-Linux Guardian 1.0.0 — état publié il y a 2 s (PID 4123)
+Vigie 1.0.0 — état publié il y a 2 s (PID 4123)
 Corrections : activées
 Santé      : À surveiller (74/100)
   · swap à 98 %
@@ -37,10 +37,10 @@ Swap       :  93.0 % — 1818 Mio (12 Kio/s)
 Lance la surveillance au premier plan (c'est ce que fait le service systemd).
 
 ```bash
-linux-guardian watch                    # cadence normale
-linux-guardian watch --interval 10      # cadence personnalisée
-linux-guardian watch --dry-run          # aucune correction, tout est journalisé
-linux-guardian watch --verbose          # journalisation aussi sur la sortie d'erreur
+vigie watch                    # cadence normale
+vigie watch --interval 10      # cadence personnalisée
+vigie watch --dry-run          # aucune correction, tout est journalisé
+vigie watch --verbose          # journalisation aussi sur la sortie d'erreur
 ```
 
 Arrêt propre : `Ctrl+C` ou `SIGTERM`.
@@ -49,7 +49,7 @@ Arrêt propre : `Ctrl+C` ou `SIGTERM`.
 Audit de compatibilité en lecture seule : Python, psutil, SQLite, session, pilote GPU, Mesa, écrans, outils, GTK. Code de sortie `0` si tout est conforme.
 
 ```bash
-linux-guardian check
+vigie check
 ```
 
 ---
@@ -60,9 +60,9 @@ linux-guardian check
 Ouvre le tableau de bord GTK 4 / libadwaita (compatible Wayland).
 
 ```bash
-linux-guardian dashboard
+vigie dashboard
 # ou, depuis le menu Applications :
-linux-guardian-dashboard
+vigie-dashboard
 ```
 
 Menu **⋮** : Préférences… (`Ctrl + ,`), Analyser avec l'IA…, Annonces vocales, Rapport JSON, Dossier des rapports, Quitter.
@@ -87,27 +87,27 @@ Le tableau de bord fonctionne même si le démon est arrêté (mesure directe), 
 Derniers événements enregistrés.
 
 ```bash
-linux-guardian events                      # 25 derniers
-linux-guardian events --limit 100
-linux-guardian events --severity critical  # critiques seulement
+vigie events                      # 25 derniers
+vigie events --limit 100
+vigie events --severity critical  # critiques seulement
 ```
 
 ### `timeline`
 Chronologie fusionnée : alertes internes + journaux noyau/session, sur une fenêtre donnée. C'est l'outil à utiliser pour comprendre ce qui a précédé un blocage.
 
 ```bash
-linux-guardian timeline --minutes 30
-linux-guardian timeline --minutes 120
+vigie timeline --minutes 30
+vigie timeline --minutes 120
 ```
 
 ### `report`
 Rapport de diagnostic exportable.
 
 ```bash
-linux-guardian report                            # HTML, 24 h
-linux-guardian report --format json
-linux-guardian report --hours 6 --open
-linux-guardian report --hours 48 --format json --open
+vigie report                            # HTML, 24 h
+vigie report --format json
+vigie report --hours 6 --open
+vigie report --hours 48 --format json --open
 ```
 
 Sections : profil système, synthèse, recommandations, répartition des anomalies, chronologie, anomalies de journal, historique des démarrages (propre / non propre), note de confidentialité.
@@ -118,7 +118,7 @@ Sections : profil système, synthèse, recommandations, répartition des anomali
 Statistiques de la base locale.
 
 ```bash
-linux-guardian db-stats
+vigie db-stats
 ```
 
 ---
@@ -129,22 +129,22 @@ linux-guardian db-stats
 Mode DRY RUN : affiche la configuration effective et **décrit** les actions de niveau 2 sans les exécuter.
 
 ```bash
-linux-guardian simulate
+vigie simulate
 ```
 
 ### `disable-corrections` / `enable-corrections`
-Arrêt d'urgence immédiat des corrections automatiques (fichier `~/.local/state/linux-guardian/CORRECTIONS_DISABLED`). Le démon applique le changement dès le cycle suivant.
+Arrêt d'urgence immédiat des corrections automatiques (fichier `~/.local/state/vigie/CORRECTIONS_DISABLED`). Le démon applique le changement dès le cycle suivant.
 
 ```bash
-linux-guardian disable-corrections
-linux-guardian enable-corrections
+vigie disable-corrections
+vigie enable-corrections
 ```
 
 ### `notify-test`
 Vérifie que les notifications bureau fonctionnent.
 
 ```bash
-linux-guardian notify-test
+vigie notify-test
 ```
 
 ---
@@ -155,26 +155,26 @@ linux-guardian notify-test
 Liste les processus les plus gourmands (mémoire proportionnelle) et indique s'ils sont arrêtables.
 
 ```bash
-linux-guardian processes --limit 30
+vigie processes --limit 30
 ```
 
 ### `kill`
 Arrêt manuel. **Simulation par défaut** : rien n'est envoyé sans `--yes`.
 
 ```bash
-linux-guardian kill 1234                 # montre ce qui serait fait
-linux-guardian kill 1234 --yes           # SIGTERM (fermeture propre)
-linux-guardian kill 1234 --force --yes   # SIGKILL (immédiat)
+vigie kill 1234                 # montre ce qui serait fait
+vigie kill 1234 --yes           # SIGTERM (fermeture propre)
+vigie kill 1234 --force --yes   # SIGKILL (immédiat)
 ```
 
-Refus systématiques : PID 1, threads du noyau, compositeur, bus système, PipeWire, parents de Linux Guardian, Drift et GNOME Shell, processus en état `D`.
+Refus systématiques : PID 1, threads du noyau, compositeur, bus système, PipeWire, parents de Vigie, Drift et GNOME Shell, processus en état `D`.
 
 ### `updates`
 Détection en lecture seule des mises à jour apt, flatpak et snap.
 
 ```bash
-linux-guardian updates
-linux-guardian updates --json
+vigie updates
+vigie updates --json
 ```
 
 Aucune installation, aucune élévation de privilège. Les commandes équivalentes sont affichées pour que vous les lanciez vous-même.
@@ -183,8 +183,8 @@ Aucune installation, aucune élévation de privilège. Les commandes équivalent
 Exécute l'entretien sans risque (fichiers propres à l'application) puis affiche la mémoire réelle : utilisée, disponible, **cache réutilisable**, swap.
 
 ```bash
-linux-guardian free
-linux-guardian free --dry-run
+vigie free
+vigie free --dry-run
 ```
 
 Le cache de pages n'est pas de la mémoire perdue ; `drop_caches` n'est jamais exécuté.
@@ -193,13 +193,13 @@ Le cache de pages n'est pas de la mémoire perdue ; `drop_caches` n'est jamais e
 Écrit un texte au clavier dans la fenêtre focalisée (vérification de ydotool, hors dictée).
 
 ```bash
-linux-guardian inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre cible
+vigie inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre cible
 ```
 
 | Point | Comportement |
 |---|---|
 | Prérequis | paquet `ydotool` + `sudo bash scripts/setup-ydotool.sh` (règle udev `uaccess`, sans sudo permanent) |
-| Sécurité | refus dans les fenêtres Linux Guardian, texte borné à 4 000 caractères, `shell=False` |
+| Sécurité | refus dans les fenêtres Vigie, texte borné à 4 000 caractères, `shell=False` |
 | Accents | la disposition réelle est lue (`xmodmap -pke`) et le texte est **traduit** dans la table américaine de `ydotool type` : « é » → `2`, « à » → `0`, « a » → `q` ; touches mortes composées (ê, â, ë), `— … ’` remplacés |
 | Envoi | `ydotool type --key-delay N --file -`, texte traduit par l'entrée standard, `shell=False` |
 | Limites | AltGr (`€ @ # { } | ~`) écrit en toutes lettres (« euros », « arobase ») ; majuscules accentuées (`É À Ç`) rendues par la lettre nue — les deux sont annoncés dans le résultat |
@@ -209,11 +209,11 @@ linux-guardian inject "bonjour" --delay 5   # 5 s pour cliquer dans la fenêtre 
 Diagnostic du swap : occupation, appareils, swappiness, **applications dont les pages y sont**, et vidage conditionnel (simulation par défaut).
 
 ```bash
-linux-guardian swap                      # état + 8 plus gros occupants + conseils
-linux-guardian swap --consumers 20       # classement complet
-linux-guardian swap --advice             # seulement les remèdes durables
-linux-guardian swap --drain              # simulation : montre swapoff/swapon, n'exécute rien
-sudo linux-guardian swap --drain --yes   # vidage réel (root), si la RAM libre suffit
+vigie swap                      # état + 8 plus gros occupants + conseils
+vigie swap --consumers 20       # classement complet
+vigie swap --advice             # seulement les remèdes durables
+vigie swap --drain              # simulation : montre swapoff/swapon, n'exécute rien
+sudo vigie swap --drain --yes   # vidage réel (root), si la RAM libre suffit
 ```
 
 | Option | Effet |
@@ -229,13 +229,13 @@ Le vidage est **refusé** si la RAM disponible est inférieure à 1,5 × swap ut
 Raccourci de dictée : combinaison libre, vérification de la capture réelle par GNOME.
 
 ```bash
-linux-guardian shortcut                      # état actuel
-linux-guardian shortcut --auto               # installe la première combinaison réellement capturable
-linux-guardian shortcut --suggestions        # combinaisons proposées, avec « libre » ou « pris »
-linux-guardian shortcut --check "Super + H"  # conflit éventuel, sans rien installer
-linux-guardian shortcut --set "Super + H"    # installe, recharge GNOME, vérifie la capture
-linux-guardian shortcut --diagnose           # capture, micro, moteur, commande
-linux-guardian shortcut --remove             # retire l'entrée, sans toucher aux autres
+vigie shortcut                      # état actuel
+vigie shortcut --auto               # installe la première combinaison réellement capturable
+vigie shortcut --suggestions        # combinaisons proposées, avec « libre » ou « pris »
+vigie shortcut --check "Super + H"  # conflit éventuel, sans rien installer
+vigie shortcut --set "Super + H"    # installe, recharge GNOME, vérifie la capture
+vigie shortcut --diagnose           # capture, micro, moteur, commande
+vigie shortcut --remove             # retire l'entrée, sans toucher aux autres
 ```
 
 | Point | Comportement |
@@ -245,19 +245,19 @@ linux-guardian shortcut --remove             # retire l'entrée, sans toucher au
 | Capture | après installation, la cible `…MediaKeys.target` est redémarrée puis le journal est relu depuis **avant** le redémarrage : « capturée » ou « déjà prise par une autre application » |
 | Rechargement | uniquement par `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys.target` : l'unité refuse `start`/`stop` manuels, et tuer le processus couperait tous les raccourcis de la session |
 | `--auto` | parcourt les combinaisons proposées, teste la capture réelle et garde la première qui fonctionne (`install.sh` l'utilise) |
-| Trace | chaque dictée écrit une ligne dans `~/.local/state/linux-guardian/dictation.log` (jamais le texte dicté) |
+| Trace | chaque dictée écrit une ligne dans `~/.local/state/vigie/dictation.log` (jamais le texte dicté) |
 
 ### `dictate`
 Parole → texte, localement.
 
 ```bash
-linux-guardian dictate --state          # capture et moteurs détectés
-linux-guardian dictate --seconds 10     # enregistre puis transcrit
-linux-guardian dictate --ask --speak    # transcrit, interroge l'IA, prononce la réponse
-linux-guardian dictate --no-type        # transcrit et lit, sans écrire dans le champ actif
+vigie dictate --state          # capture et moteurs détectés
+vigie dictate --seconds 10     # enregistre puis transcrit
+vigie dictate --ask --speak    # transcrit, interroge l'IA, prononce la réponse
+vigie dictate --no-type        # transcrit et lit, sans écrire dans le champ actif
 ```
 
-Chaque dictée est **livrée** (`guardian/delivery.py`) : le texte est écrit dans le champ actif (AT-SPI, puis injection clavier si l'application n'expose rien) et prononcé avec la voix de `[voice]`. Les deux échecs sont indépendants et toujours expliqués dans la sortie (`Écriture dans le champ actif : …` / `Lecture vocale : …`).
+Chaque dictée est **livrée** (`vigie/delivery.py`) : le texte est écrit dans le champ actif (AT-SPI, puis injection clavier si l'application n'expose rien) et prononcé avec la voix de `[voice]`. Les deux échecs sont indépendants et toujours expliqués dans la sortie (`Écriture dans le champ actif : …` / `Lecture vocale : …`).
 
 | Réglage | Effet |
 |---|---|
@@ -276,18 +276,18 @@ Aucun moteur n'est installé par défaut : la commande explique les options (whi
 Réglages sans éditer le fichier : voix, dictée, seuils, protection, assistant IA. Mêmes clés que la fenêtre **Préférences** (`Ctrl + ,`).
 
 ```bash
-linux-guardian settings                                  # toutes les valeurs, par page
-linux-guardian settings --json                           # sortie JSON
-linux-guardian settings --set voice.enabled=true         # activer les annonces vocales
-linux-guardian settings --set voice.min_severity=warning # annoncer aussi les avertissements
-linux-guardian settings --set dictation.bubble=false     # couper la bulle de dictée
-linux-guardian settings --set thresholds.memory.warn_percent=88 --restart
+vigie settings                                  # toutes les valeurs, par page
+vigie settings --json                           # sortie JSON
+vigie settings --set voice.enabled=true         # activer les annonces vocales
+vigie settings --set voice.min_severity=warning # annoncer aussi les avertissements
+vigie settings --set dictation.bubble=false     # couper la bulle de dictée
+vigie settings --set thresholds.memory.warn_percent=88 --restart
 ```
 
 | Point | Comportement |
 |---|---|
 | Validation | une valeur hors bornes est ramenée à la borne, une incohérence (avertissement ≥ critique) est **refusée** et rien n'est écrit |
-| Écriture | `~/.config/linux-guardian/config.toml` immédiatement |
+| Écriture | `~/.config/vigie/config.toml` immédiatement |
 | Application | le service relit sa configuration au démarrage : `--restart` le fait tout de suite |
 | Clés inconnues | refusées (`réglage inconnu : …`) |
 
@@ -296,12 +296,12 @@ linux-guardian settings --set thresholds.memory.warn_percent=88 --restart
 Aucune donnée ne part sans une action explicite. Les CLI déjà authentifiés sont réutilisés (aucune clé stockée).
 
 ```bash
-linux-guardian ai-providers                       # assistants détectés
-linux-guardian ask                                # question par défaut
-linux-guardian ask "pourquoi le gel ?"            # question libre
-linux-guardian ask --provider claude              # forcer un assistant
-linux-guardian ask --hours 12 --speak             # fenêtre plus large + résumé parlé
-linux-guardian ask --print-prompt                 # aperçu du prompt, envoi nul
+vigie ai-providers                       # assistants détectés
+vigie ask                                # question par défaut
+vigie ask "pourquoi le gel ?"            # question libre
+vigie ask --provider claude              # forcer un assistant
+vigie ask --hours 12 --speak             # fenêtre plus large + résumé parlé
+vigie ask --print-prompt                 # aperçu du prompt, envoi nul
 ```
 
 | Option | Effet |
@@ -323,9 +323,9 @@ Tableau de bord : **⋮ → Analyser avec l'IA…** — question éditable, bout
 Option **désactivée par défaut**, sans dépendance à installer (speech-dispatcher est déjà présent).
 
 ```bash
-linux-guardian voice-test    # annonce de test (français), même si l'option est coupée
-linux-guardian voice-on      # active les annonces d'alertes
-linux-guardian voice-off     # coupe immédiatement
+vigie voice-test    # annonce de test (français), même si l'option est coupée
+vigie voice-on      # active les annonces d'alertes
+vigie voice-off     # coupe immédiatement
 ```
 
 Règles appliquées :
@@ -345,7 +345,7 @@ Dans le tableau de bord : **⋮ → Annonces vocales**.
 Contrôle direct des fichiers d'état :
 
 ```bash
-ls ~/.local/state/linux-guardian/ | grep VOICE     # VOICE_ENABLED ou VOICE_DISABLED
+ls ~/.local/state/vigie/ | grep VOICE     # VOICE_ENABLED ou VOICE_DISABLED
 ```
 
 `VOICE_DISABLED` est prioritaire sur `VOICE_ENABLED` et sur `voice.enabled`.
@@ -357,20 +357,20 @@ ls ~/.local/state/linux-guardian/ | grep VOICE     # VOICE_ENABLED ou VOICE_DISA
 Aucun privilège administrateur n'est utilisé : unité dans `~/.config/systemd/user/`.
 
 ```bash
-systemctl --user status  linux-guardian.service
-systemctl --user start   linux-guardian.service
-systemctl --user stop    linux-guardian.service
-systemctl --user restart linux-guardian.service
-systemctl --user disable linux-guardian.service
+systemctl --user status  vigie.service
+systemctl --user start   vigie.service
+systemctl --user stop    vigie.service
+systemctl --user restart vigie.service
+systemctl --user disable vigie.service
 
-journalctl --user -u linux-guardian.service -n 50 --no-pager
-journalctl --user -u linux-guardian.service -f
+journalctl --user -u vigie.service -n 50 --no-pager
+journalctl --user -u vigie.service -f
 ```
 
 Raccourci équivalent :
 
 ```bash
-linux-guardian service-status
+vigie service-status
 ```
 
 Durcissement appliqué par l'unité : `NoNewPrivileges`, `PrivateTmp`, `ProtectSystem=strict`, `ProtectHome=read-only` avec écriture limitée aux trois répertoires de l'application, `MemoryMax=256M`, `CPUQuota=20%`, `Nice=10`, `IOSchedulingClass=idle`.
@@ -400,8 +400,8 @@ L'icône est épinglée dans les favoris (`org.gnome.shell favorite-apps`) et af
 Contrôle manuel :
 
 ```bash
-gsettings get org.gnome.shell favorite-apps        # vérifier la présence de linux-guardian.desktop
-gtk-launch linux-guardian                          # simuler un clic sur l'icône
+gsettings get org.gnome.shell favorite-apps        # vérifier la présence de vigie.desktop
+gtk-launch vigie                          # simuler un clic sur l'icône
 ```
 
 ---
@@ -410,23 +410,23 @@ gtk-launch linux-guardian                          # simuler un clic sur l'icôn
 
 | Chemin | Contenu |
 |---|---|
-| `~/.config/linux-guardian/config.toml` | configuration |
-| `~/.local/share/linux-guardian/guardian.db` | historique SQLite (mesures, événements, incidents, actions) |
-| `~/.local/share/linux-guardian/reports/` | rapports JSON/HTML |
-| `~/.local/share/linux-guardian/tmp/` | fichiers temporaires propres à l'application |
-| `~/.local/state/linux-guardian/logs/guardian.log` | journal rotatif (2 × 5 Mio max) |
-| `~/.local/state/linux-guardian/state.json` | état partagé avec le tableau de bord |
-| `~/.local/state/linux-guardian/backups/` | sauvegardes de la base (mise à jour) |
-| `~/.local/state/linux-guardian/CORRECTIONS_DISABLED` | arrêt d'urgence des corrections |
-| `~/.local/state/linux-guardian/VOICE_ENABLED` / `VOICE_DISABLED` | état des annonces vocales |
-| `~/.local/share/icons/hicolor/scalable/apps/linux-guardian.svg` | icône personnalisée |
+| `~/.config/vigie/config.toml` | configuration |
+| `~/.local/share/vigie/vigie.db` | historique SQLite (mesures, événements, incidents, actions) |
+| `~/.local/share/vigie/reports/` | rapports JSON/HTML |
+| `~/.local/share/vigie/tmp/` | fichiers temporaires propres à l'application |
+| `~/.local/state/vigie/logs/vigie.log` | journal rotatif (2 × 5 Mio max) |
+| `~/.local/state/vigie/state.json` | état partagé avec le tableau de bord |
+| `~/.local/state/vigie/backups/` | sauvegardes de la base (mise à jour) |
+| `~/.local/state/vigie/CORRECTIONS_DISABLED` | arrêt d'urgence des corrections |
+| `~/.local/state/vigie/VOICE_ENABLED` / `VOICE_DISABLED` | état des annonces vocales |
+| `~/.local/share/icons/hicolor/scalable/apps/vigie.svg` | icône personnalisée |
 
 ---
 
 ## 8. Tests
 
 ```bash
-cd ~/linux-guardian
+cd ~/vigie
 PYTHONPATH=. python3 -m unittest discover -s tests -v
 ```
 

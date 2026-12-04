@@ -1,5 +1,5 @@
-# Configuration de Linux Guardian
-# Copiez ce fichier vers ~/.config/linux-guardian/config.toml puis adaptez-le.
+# Configuration de Vigie
+# Copiez ce fichier vers ~/.config/vigie/config.toml puis adaptez-le.
 
 [general]
 # Intervalle de surveillance normal (secondes).
@@ -15,7 +15,7 @@ language = "fr"
 
 [protection]
 # Autorise les corrections automatiques de niveau 2 (toujours bénignes).
-# Un fichier ~/.local/state/linux-guardian/CORRECTIONS_DISABLED désactive tout.
+# Un fichier ~/.local/state/vigie/CORRECTIONS_DISABLED désactive tout.
 auto_corrections = true
 # Mode simulation : aucune action réelle, tout est journalisé.
 dry_run = false
@@ -90,7 +90,7 @@ Drift = ["drift", "org.cutwire.Drift"]
 never_auto_restart = ["Drift", "GNOME Shell"]
 # Applications fermables uniquement après confirmation explicite de l'utilisateur.
 require_confirmation = ["Opera", "Firefox", "Claude Desktop", "Code"]
-# Vidage de la mémoire récupérable de Linux Guardian lui-même (sûr).
+# Vidage de la mémoire récupérable de Vigie lui-même (sûr).
 purge_own_temp = true
 # Rotation de ses propres journaux.
 rotate_own_logs = true
@@ -101,7 +101,7 @@ maintenance_interval_seconds = 1800
 
 [ai]
 # Analyse assistée par un assistant en ligne de commande (Vibe/Mistral, Claude, Gemini).
-# Aucun appel n'est automatique : seule la commande `linux-guardian ask` envoie des données.
+# Aucun appel n'est automatique : seule la commande `vigie ask` envoie des données.
 enabled = true
 # "auto" choisit le premier CLI détecté (vibe, claude, gemini, ollama).
 provider = "auto"
@@ -130,8 +130,8 @@ max_seconds = 0
 # Seuil de parole (RMS 16 bits) ; 0 = calibré sur le bruit ambiant.
 silence_threshold = 0
 # Chemins des modèles locaux.
-whisper_model = "~/.local/share/linux-guardian/models/ggml-fr-base.bin"
-vosk_model = "~/.local/share/linux-guardian/models/vosk-model-small-fr-0.22"
+whisper_model = "~/.local/share/vigie/models/ggml-fr-base.bin"
+vosk_model = "~/.local/share/vigie/models/vosk-model-small-fr-0.22"
 # Interpréteur utilisé pour les moteurs Python (vider = environnement de l'application).
 python = ""
 openai_whisper_model = "base"
