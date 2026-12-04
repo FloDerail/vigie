@@ -214,6 +214,7 @@ Raccourci de dictée : combinaison libre, vérification de la capture réelle pa
 
 ```bash
 linux-guardian shortcut                      # état actuel
+linux-guardian shortcut --auto               # installe la première combinaison réellement capturable
 linux-guardian shortcut --suggestions        # combinaisons proposées, avec « libre » ou « pris »
 linux-guardian shortcut --check "Super + H"  # conflit éventuel, sans rien installer
 linux-guardian shortcut --set "Super + H"    # installe, recharge GNOME, vérifie la capture
@@ -225,7 +226,9 @@ linux-guardian shortcut --remove             # retire l'entrée, sans toucher au
 |---|---|
 | Normalisation | `super+t`, `Super + T`, `<Super>t` désignent la même combinaison |
 | Conflit | une combinaison déjà utilisée par GNOME (`switch-applications`, `minimize`, média…) est refusée avant écriture |
-| Capture | après installation, `gsd-media-keys` est rechargé puis le journal est relu : « capturée » ou « déjà prise par une autre application » |
+| Capture | après installation, la cible `…MediaKeys.target` est redémarrée puis le journal est relu depuis **avant** le redémarrage : « capturée » ou « déjà prise par une autre application » |
+| Rechargement | uniquement par `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys.target` : l'unité refuse `start`/`stop` manuels, et tuer le processus couperait tous les raccourcis de la session |
+| `--auto` | parcourt les combinaisons proposées, teste la capture réelle et garde la première qui fonctionne (`install.sh` l'utilise) |
 | Trace | chaque dictée écrit une ligne dans `~/.local/state/linux-guardian/dictation.log` (jamais le texte dicté) |
 
 ### `dictate`

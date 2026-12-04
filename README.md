@@ -248,7 +248,7 @@ Un gel total du noyau ne peut pas être corrigé par un service Python : il sert
 | Capture | `arecord` (ALSA), repli `pw-record` (PipeWire) |
 | Reconnaissance | Vosk français, local |
 | Écriture | **AT-SPI** : insertion directe dans le champ qui a le focus |
-| Raccourci | **Super + T**, personnalisable (`linux-guardian shortcut --set "Super + H"`) |
+| Raccourci | testé à l'installation (`shortcut --auto`), personnalisable ensuite |
 
 ```bash
 linux-guardian dictate                 # enregistre puis écrit dans le champ actif
@@ -263,14 +263,17 @@ linux-guardian dictate --ask --speak   # transcrit, interroge l'IA, prononce la 
 
 C'est une **fenêtre flottante XWayland de type `POPUP`**, pas une notification : le compositeur ne la gère pas, elle ne prend donc ni le focus ni l'activation, et le texte continue de partir dans votre champ. C'est aussi le seul moyen d'être visible quand « Ne pas déranger » est actif — **c'était le cas sur votre système** (`show-banners = false`), ce qui rendait les notifications muettes. Désactivable avec `dictation.bubble = false` ; sans XWayland, Linux Guardian retombe automatiquement sur une notification native.
 
-**Changer de raccourci** : GNOME ne prend pas toujours la touche du premier coup — le journal de `gsd-media-keys` affiche alors `Failed to grab accelerator`. Linux Guardian recharge donc le service de raccourcis et **vérifie la capture réelle** avant de dire que c'est prêt.
+**Changer de raccourci** : une combinaison peut être refusée par GNOME même absente de ses schémas, parce qu'une autre application la garde — le journal affiche alors `Failed to grab accelerator`. Linux Guardian rechargera le service par sa cible systemd, puis relira le journal pour **vérifier la capture réelle** avant d'annoncer que c'est prêt.
 
 ```bash
-linux-guardian shortcut --suggestions          # combinaisons libres, conflits affichés
-linux-guardian shortcut --check "Super + H"    # tester sans installer
+linux-guardian shortcut --auto                 # essaie les combinaisons et garde la première qui marche
+linux-guardian shortcut --suggestions          # combinaisons proposées, conflits GNOME affichés
+linux-guardian shortcut --check "Super + H"    # conflit connu, sans installer
 linux-guardian shortcut --set "Ctrl + Alt + D" # installer et vérifier la capture
-linux-guardian shortcut --diagnose             # capture, micro, moteur, commande
+linux-guardian shortcut --diagnose             # service, capture, micro, moteur, commande
 ```
+
+Deux règles internes, apprises à la dure : le rechargement passe par `org.gnome.SettingsDaemon.MediaKeys.target` (l'unité refuse `start`/`stop` manuels) et **on ne tue jamais `gsd-media-keys`** — `Restart=on-failure` ne relance pas un arrêt propre, ce qui couperait volume, luminosité et tous les raccourcis de la session.
 
 Même réglage dans **Préférences → Voix et dictée → Combinaison de dictée** (liste proposée avec « libre / pris », ou saisie libre `Super + H`, `Ctrl+Alt+D`). Les combinaisons déjà utilisées par GNOME sont refusées avant toute écriture.
 
@@ -416,8 +419,8 @@ linux-guardian timeline --minutes 30
 | Aucune notification | `linux-guardian notify-test` |
 | Tableau de bord muet | `linux-guardian check` (GTK 4 + libadwaita) |
 | Dictée sans effet | `linux-guardian dictate --target` (champ détecté ?) puis `dictate --state` |
-| Raccourci inactif | `linux-guardian shortcut --diagnose` puis `--set "Super + H"` (voir aussi `journalctl --user -u org.gnome.SettingsDaemon.MediaKeys`) |
-| Raccourci muet après changement | le service de raccourcis est rechargé automatiquement ; sinon `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys` |
+| Raccourci inactif | `linux-guardian shortcut --diagnose`, puis `--auto` ; le journal nomme la touche refusée : `journalctl --user -u org.gnome.SettingsDaemon.MediaKeys` |
+| Service de touches arrêté | `systemctl --user restart org.gnome.SettingsDaemon.MediaKeys.target` (jamais `killall gsd-media-keys`) |
 | Savoir si le raccourci a agi | `~/.local/state/linux-guardian/dictation.log` (déclenchement, capture, transcription — sans le texte) |
 | Voix absente | `linux-guardian voice-test` (`spd-say` requis) |
 | Analyse IA en échec | `linux-guardian ai-providers`, puis `ask --print-prompt` |

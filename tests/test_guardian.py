@@ -1394,6 +1394,95 @@ class TypingTests(unittest.TestCase):
         self.assertIn("vide", detail)
 
 
+class ShortcutTargetTests(unittest.TestCase):
+    """Rechargement par la cible, capture vérifiée avant de conclure."""
+
+    def test_reload_uses_target_and_never_kills(self) -> None:
+        from guardian import shortcuts
+
+        calls: list[list[str]] = []
+
+        def fake_run(command, timeout=5, **kwargs):
+            calls.append(list(command))
+            if "is-active" in command:
+                return mock.Mock(returncode=0, stdout="active", stderr="")
+            return mock.Mock(returncode=0, stdout="", stderr="")
+
+        with mock.patch.object(shortcuts, "run", side_effect=fake_run):
+            ok, detail = shortcuts.reload_media_keys()
+        self.assertTrue(ok, detail)
+        self.assertTrue(any("restart" in call and shortcuts.MEDIA_KEYS_TARGET in call for call in calls))
+        self.assertFalse([call for call in calls if call and call[0] in ("killall", "pkill")])
+
+    def test_grab_status_reads_journal_after_reload_mark(self) -> None:
+        from guardian import shortcuts
+
+        seen: dict[str, object] = {}
+
+        def fake_run(command, timeout=5, **kwargs):
+            if "is-active" in command:
+                return mock.Mock(returncode=0, stdout="active", stderr="")
+            seen["command"] = list(command)
+            return mock.Mock(
+                returncode=0,
+                stdout="Failed to grab accelerator for keybinding custom:…/linux-guardian-dictation/\n",
+                stderr="",
+            )
+
+        with mock.patch.object(shortcuts, "run", side_effect=fake_run):
+            grabbed, detail = shortcuts.grab_status(mark="2026-12-04 12:30:00", wait_seconds=0)
+        self.assertFalse(grabbed)
+        self.assertIn("déjà prise", detail)
+        self.assertIn("--since", seen["command"])
+        self.assertIn("2026-12-04 12:30:00", seen["command"])
+
+    def test_grab_status_refuses_when_service_is_stopped(self) -> None:
+        from guardian import shortcuts
+
+        with mock.patch.object(
+            shortcuts, "run", return_value=mock.Mock(returncode=3, stdout="inactive", stderr="")
+        ):
+            grabbed, detail = shortcuts.grab_status(wait_seconds=0)
+        self.assertFalse(grabbed)
+        self.assertIn("arrêté", detail)
+
+    def test_apply_binding_takes_mark_before_reload(self) -> None:
+        from guardian import shortcuts
+
+        order: list[str] = []
+
+        with mock.patch("guardian.shortcuts.conflicts", return_value=[]), mock.patch(
+            "guardian.shortcuts.install", return_value=(True, "ok")
+        ), mock.patch(
+            "guardian.shortcuts.reload_media_keys",
+            side_effect=lambda: (order.append("reload"), (True, "rechargés"))[1],
+        ), mock.patch(
+            "guardian.shortcuts.grab_status",
+            side_effect=lambda mark="", wait_seconds=0: (
+                order.append("grab"),
+                (True, "capturée"),
+            )[1],
+        ):
+            ok, _detail = shortcuts.apply_binding("Ctrl+Alt+H")
+        self.assertTrue(ok)
+        self.assertEqual(order, ["reload", "grab"])
+
+    def test_pick_available_skips_a_failing_combination(self) -> None:
+        from guardian import shortcuts
+
+        def fake_apply(binding: str, extra: str = "") -> tuple[bool, str]:
+            if binding == "<Super>t":
+                return False, "déjà prise par une autre application"
+            return True, f"{binding} actif"
+
+        with mock.patch("guardian.shortcuts.conflicts", return_value=[]), mock.patch(
+            "guardian.shortcuts.apply_binding", side_effect=fake_apply
+        ):
+            binding, detail = shortcuts.pick_available()
+        self.assertEqual(binding, shortcuts.SUGGESTIONS[1][0])
+        self.assertIn("actif", detail)
+
+
 class ShortcutTests(unittest.TestCase):
     """Raccourci clavier : enregistrement et retrait sans toucher aux autres."""
 

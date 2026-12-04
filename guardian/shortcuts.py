@@ -20,6 +20,9 @@ KEY_PATH = KEY_PATH_BASE + ENTRY_NAME
 DEFAULT_BINDING = "<Super>t"
 #: Service qui capture réellement les raccourcis dans GNOME.
 MEDIA_KEYS_UNIT = "org.gnome.SettingsDaemon.MediaKeys.service"
+#: Cible systemd associée : c'est la **seule** manière autorisée de le recharger
+#: (`RefuseManualStart=true` sur l'unité ; `PartOf=` sur la cible).
+MEDIA_KEYS_TARGET = "org.gnome.SettingsDaemon.MediaKeys.target"
 
 #: Schémas GNOME où chercher un conflit avant d'accepter une combinaison.
 CONFLICT_SCHEMAS: tuple[str, ...] = (
@@ -182,34 +185,76 @@ def conflicts(binding: str) -> list[str]:
     return found
 
 
+def media_keys_active() -> bool:
+    """Le service de raccourcis GNOME tourne-t-il ?"""
+    result = run(["systemctl", "--user", "is-active", MEDIA_KEYS_UNIT], timeout=10)
+    return (result.stdout or "").strip() == "active"
+
+
 def reload_media_keys() -> tuple[bool, str]:
-    """Redémarre gsd-media-keys : il relit les raccourcis et reprend les touches.
+    """Recharge les raccourcis GNOME par la cible systemd, seule voie autorisée.
 
-    Sans cela, GNOME garde l'ancienne capture et la nouvelle combinaison reste
-    muette jusqu'à la prochaine session.
+    L'unité porte `RefuseManualStart=true` : `systemctl restart …service` est
+    refusé (« may be requested by dependency only »). Il faut passer par
+    `…MediaKeys.target`. Tuer le processus est proscrit : `Restart=on-failure`
+    ne relance pas un arrêt propre, et **tous** les raccourcis de la session
+    (volume, luminosité, captures) cesseraient alors de fonctionner.
     """
-    result = run(["systemctl", "--user", "restart", MEDIA_KEYS_UNIT], timeout=25)
-    if result.returncode == 0:
-        return True, "raccourcis GNOME rechargés"
-    fallback = run(["killall", "gsd-media-keys"], timeout=10)
-    if fallback.returncode == 0:
-        return True, "raccourcis GNOME rechargés (repli)"
-    return False, "impossible de recharger les raccourcis GNOME"
+    result = run(["systemctl", "--user", "restart", MEDIA_KEYS_TARGET], timeout=30)
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout or "").strip()[:160]
+        return False, f"rechargement impossible : {detail or 'code ' + str(result.returncode)}"
+    for _attempt in range(12):
+        if media_keys_active():
+            return True, "raccourcis GNOME rechargés"
+        time.sleep(0.25)
+    return False, f"service de raccourcis arrêté : systemctl --user restart {MEDIA_KEYS_TARGET}"
 
 
-def grab_status(wait_seconds: float = 2.5) -> tuple[bool, str]:
-    """La touche est-elle réellement capturée ? (journal de gsd-media-keys)"""
-    mark = time.strftime("%Y-%m-%d %H:%M:%S")
-    time.sleep(wait_seconds)
+def grab_status(mark: str = "", wait_seconds: float = 2.0) -> tuple[bool, str]:
+    """La touche a-t-elle été capturée au dernier démarrage du service ?
+
+    Le message d'échec est écrit au démarrage de `gsd-media-keys` : la marque
+    temporelle doit donc être prise **avant** le rechargement, sinon on conclut à
+    tort à une réussite.
+    """
+    if not media_keys_active():
+        return False, "service de raccourcis GNOME arrêté (aucune touche globale active)"
+    if wait_seconds > 0:
+        time.sleep(wait_seconds)
+    since = mark or time.strftime("%Y-%m-%d %H:%M:%S")
     result = run(
-        ["journalctl", "--user", "-u", MEDIA_KEYS_UNIT, "--since", mark, "--no-pager"], timeout=20
+        ["journalctl", "--user", "-u", MEDIA_KEYS_UNIT, "--since", since, "--no-pager"], timeout=20
     )
-    text = result.stdout or ""
-    if "Failed to grab accelerator" in text and "custom:" in text and ENTRY_NAME in text:
-        return False, "la combinaison est déjà prise par une autre application"
     if result.returncode != 0:
         return True, "état de capture non vérifiable (journal indisponible)"
+    text = result.stdout or ""
+    failing = [line for line in text.splitlines() if "Failed to grab accelerator" in line and ENTRY_NAME in line]
+    if failing:
+        # Un échec peut aussi signaler une touche gardée par une application :
+        # sans indice plus précis, on reste factuel.
+        return False, "la combinaison est déjà prise par une autre application"
     return True, "combinaison capturée par le système"
+
+
+def last_grab_message(lines: int = 400) -> str:
+    """Résultat de capture du **dernier** démarrage du service (diagnostic).
+
+    Les échecs anciens (autre combinaison, autre session) ne doivent pas être
+    présentés comme l'état actuel : on repart du dernier « Started ».
+    """
+    result = run(
+        ["journalctl", "--user", "-u", MEDIA_KEYS_UNIT, "-n", str(lines), "--no-pager"], timeout=20
+    )
+    entries = (result.stdout or "").splitlines()
+    starts = [
+        index for index, line in enumerate(entries) if "Started org.gnome.SettingsDaemon.MediaKeys.service" in line
+    ]
+    window = entries[starts[-1]:] if starts else entries
+    failing = [line for line in window if ENTRY_NAME in line and "Failed to grab accelerator" in line]
+    if failing:
+        return "échec de capture au dernier démarrage (combinaison déjà prise)"
+    return "aucun échec au dernier démarrage — touche capturée"
 
 
 def apply_binding(binding: str, extra: str = "--type --notify") -> tuple[bool, str]:
@@ -223,12 +268,41 @@ def apply_binding(binding: str, extra: str = "--type --notify") -> tuple[bool, s
     ok, detail = install(binding=cleaned, extra=extra)
     if not ok:
         return False, detail
+    mark = time.strftime("%Y-%m-%d %H:%M:%S")
     reload_ok, reload_detail = reload_media_keys()
-    grabbed, grab_detail = grab_status()
+    if not reload_ok:
+        return False, f"{cleaned} enregistré, mais {reload_detail}"
+    grabbed, grab_detail = grab_status(mark=mark)
     if not grabbed:
         return False, f"{cleaned} enregistré mais {grab_detail}"
-    suffix = "" if reload_ok else f" ({reload_detail})"
-    return True, f"{cleaned} actif — {grab_detail}{suffix}"
+    return True, f"{cleaned} actif — {grab_detail}"
+
+
+def probe(binding: str) -> tuple[bool, str]:
+    """Installe la combinaison puis vérifie qu'elle est réellement capturée."""
+    return apply_binding(binding)
+
+
+def pick_available(limit: int = 4) -> tuple[str, str]:
+    """Première combinaison proposée qui est **réellement** capturable.
+
+    Un conflit GSettings ne dit pas tout : une application peut garder une touche
+    sans qu'elle apparaisse dans les schémas (`<Super>t` sur certains systèmes).
+    Seule une installation suivie d'une relecture du journal tranche.
+    """
+    attempts: list[str] = []
+    last = "aucune combinaison testable"
+    for binding, label, _note in SUGGESTIONS[:limit]:
+        taken = conflicts(binding)
+        if taken:
+            last = f"{label} déjà utilisé par {taken[0]}"
+            continue
+        ok, detail = apply_binding(binding)
+        if ok:
+            return binding, f"{label} — {detail}"
+        attempts.append(label)
+        last = f"{label} : {detail}"
+    return "", last + (f" (essayées : {', '.join(attempts)})" if attempts else "")
 
 
 def diagnose() -> list[str]:
@@ -236,11 +310,11 @@ def diagnose() -> list[str]:
     current = state()
     lines: list[str] = []
     lines.append(f"Entrée GNOME   : {'présente' if current.installed else 'absente'}")
+    lines.append(f"Service touches: {'actif' if media_keys_active() else 'ARRÊTÉ — systemctl --user restart ' + MEDIA_KEYS_TARGET}")
     if current.installed:
         lines.append(f"Combinaison    : {current.binding or '(vide)'}")
         lines.append(f"Commande       : {current.command or '(vide)'}")
-        grabbed, detail = grab_status(wait_seconds=0.0)
-        lines.append(f"Capture        : {detail}")
+        lines.append(f"Capture        : {last_grab_message()}")
         taken = conflicts(current.binding) if current.binding else []
         if taken:
             lines.append(f"Conflit GNOME  : {', '.join(taken[:3])}")

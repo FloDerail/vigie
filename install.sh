@@ -196,8 +196,9 @@ fi
 # --- 6 bis. raccourci de dictée -------------------------------------------
 echo
 if [ "$NO_SHORTCUT" -eq 0 ] && [ "$DRY_RUN" -eq 0 ]; then
-  echo "==> Raccourci de dictée (Super+T)"
-  "$PROJECT_DIR/bin/linux-guardian" shortcut --install 2>/dev/null | sed 's/^/    /' || true
+  echo "==> Raccourci de dictée (combinaison testée sur cette machine)"
+  "$PROJECT_DIR/bin/linux-guardian" shortcut --auto 2>/dev/null | sed 's/^/    /' || \
+    "$PROJECT_DIR/bin/linux-guardian" shortcut --set "Ctrl + Alt + H" 2>/dev/null | sed 's/^/    /' || true
 else
   echo "==> Raccourci de dictée : ignoré"
 fi

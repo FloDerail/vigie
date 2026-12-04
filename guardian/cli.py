@@ -517,6 +517,12 @@ def cmd_shortcut(args: argparse.Namespace) -> int:
             print(line)
         return 0
 
+    if args.auto:
+        print("Recherche d'une combinaison réellement capturable (quelques secondes)…")
+        binding, detail = shortcuts.pick_available()
+        print(detail if binding else f"aucune combinaison libre : {detail}")
+        return 0 if binding else 1
+
     wanted = args.set or (args.binding if args.install else "")
     if not wanted:
         current = shortcuts.state()
@@ -869,6 +875,9 @@ def build_parser() -> argparse.ArgumentParser:
     shortcut.add_argument("--suggestions", action="store_true", help="combinaisons proposées et libres")
     shortcut.add_argument("--check", default=None, metavar="COMBINAISON", help="vérifier un conflit sans installer")
     shortcut.add_argument("--diagnose", action="store_true", help="diagnostic complet (capture, micro, moteur)")
+    shortcut.add_argument(
+        "--auto", action="store_true", help="tester les combinaisons proposées et installer la première qui fonctionne"
+    )
 
     subparsers.add_parser("ai-providers", help="assistants IA disponibles en ligne de commande")
     ask_parser = subparsers.add_parser("ask", help="faire analyser le diagnostic par un assistant IA")
