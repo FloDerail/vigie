@@ -87,6 +87,14 @@ SETTINGS: tuple[Setting, ...] = (
         help="Au-delà, les anciennes mesures sont élaguées (votre base reste locale).",
     ),
     Setting(
+        key="protection.notifications",
+        label="Notifications de bureau",
+        kind=BOOL,
+        default=True,
+        group="protection",
+        help="Affiche une alerte visuelle avant un blocage. Le bouton du tableau de bord coupe aussi ce réglage.",
+    ),
+    Setting(
         key="protection.notification_cooldown_seconds",
         label="Temporisation entre deux alertes identiques (secondes)",
         kind=INT,
