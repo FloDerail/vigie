@@ -34,6 +34,7 @@ class DashboardData:
     processes: list[dict[str, Any]] = field(default_factory=list)
     history: list[dict[str, Any]] = field(default_factory=list)
     corrections_enabled: bool = True
+    notifications_enabled: bool = True
     dry_run: bool = False
     self_rss_mb: float = 0.0
     incidents: list[dict[str, Any]] = field(default_factory=list)
@@ -128,6 +129,7 @@ def fetch_live() -> DashboardData:
         alerts=[alert.as_dict() for alert in alerts],
         history=engine.history[-120:],
         corrections_enabled=config.corrections_allowed,
+        notifications_enabled=notifications_enabled(),
         dry_run=config.dry_run,
         self_rss_mb=engine.self_usage_mb(),
         incidents=_db_incidents(),
@@ -157,6 +159,7 @@ def fetch() -> DashboardData:
             alerts=list(state.get("alerts", [])),
             history=history,
             corrections_enabled=bool(state.get("corrections_enabled", True)),
+            notifications_enabled=bool(state.get("notifications_enabled", True)),
             dry_run=bool(state.get("dry_run", False)),
             self_rss_mb=float(state.get("self_rss_mb", 0.0)),
             incidents=_db_incidents(),
@@ -196,3 +199,26 @@ def corrections_enabled() -> bool:
     from .. import paths
 
     return not paths.corrections_flag().exists()
+
+
+def set_notifications(enabled: bool) -> bool:
+    """Active ou coupe immédiatement les notifications de bureau."""
+    from .. import paths
+
+    flag = paths.notifications_flag()
+    flag.parent.mkdir(parents=True, exist_ok=True)
+    if enabled:
+        if flag.exists():
+            flag.unlink()
+        return True
+    flag.write_text(f"désactivé depuis le tableau de bord le {iso(time.time())}\n", encoding="utf-8")
+    return False
+
+
+def notifications_enabled() -> bool:
+    """État effectif des notifications : config + absence du flag de coupure."""
+    from .. import paths
+
+    if paths.notifications_flag().exists():
+        return False
+    return bool(load_config().get("protection.notifications", True))

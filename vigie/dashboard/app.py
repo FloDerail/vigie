@@ -234,6 +234,12 @@ class VigieWindow(Adw.ApplicationWindow):
         title_box.append(subtitle)
         header.set_title_widget(title_box)
 
+        self.notifications_button = Gtk.ToggleButton()
+        self.notifications_button.set_icon_name("emblem-ok-symbolic")
+        self.notifications_button.set_tooltip_text("Activer/désactiver les notifications de bureau")
+        self.notifications_button.connect("toggled", self._on_notifications_toggled)
+        header.pack_end(self.notifications_button)
+
         self.corrections_button = Gtk.ToggleButton()
         self.corrections_button.set_icon_name("security-high-symbolic")
         self.corrections_button.set_tooltip_text("Activer/désactiver les corrections automatiques")
@@ -526,6 +532,13 @@ class VigieWindow(Adw.ApplicationWindow):
         self._fill_alerts(data)
         self._fill_history(data)
 
+        self.notifications_button.handler_block_by_func(self._on_notifications_toggled)
+        self.notifications_button.set_active(bool(data.notifications_enabled))
+        self.notifications_button.set_icon_name(
+            "emblem-ok-symbolic" if data.notifications_enabled else "weather-clear-night-symbolic"
+        )
+        self.notifications_button.handler_unblock_by_func(self._on_notifications_toggled)
+
         self.corrections_button.handler_block_by_func(self._on_corrections_toggled)
         self.corrections_button.set_active(bool(data.corrections_enabled))
         self.corrections_button.handler_unblock_by_func(self._on_corrections_toggled)
@@ -677,6 +690,15 @@ class VigieWindow(Adw.ApplicationWindow):
             self.history_box.append(label)
 
     # --- actions ----------------------------------------------------------
+    def _on_notifications_toggled(self, button: Gtk.ToggleButton) -> None:
+        enabled = dashboard_data.set_notifications(button.get_active())
+        button.set_icon_name("emblem-ok-symbolic" if enabled else "weather-clear-night-symbolic")
+        self.hero_sub.set_text(
+            "Notifications de bureau activées."
+            if enabled
+            else "Notifications de bureau coupées."
+        )
+
     def _on_corrections_toggled(self, button: Gtk.ToggleButton) -> None:
         enabled = dashboard_data.set_corrections(button.get_active())
         self.hero_sub.set_text(

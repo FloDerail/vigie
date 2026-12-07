@@ -64,6 +64,11 @@ def corrections_flag() -> Path:
     return state_dir() / "CORRECTIONS_DISABLED"
 
 
+def notifications_flag() -> Path:
+    """Si ce fichier existe, les notifications de bureau sont coupées."""
+    return state_dir() / "NOTIFICATIONS_DISABLED"
+
+
 def ensure_dirs() -> None:
     for directory in (config_dir(), data_dir(), state_dir(), log_dir(), report_dir(), tmp_dir()):
         directory.mkdir(parents=True, exist_ok=True)

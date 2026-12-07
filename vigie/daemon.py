@@ -71,7 +71,7 @@ class Daemon:
         self.recovery = RecoveryManager(self.config, self.database, self.logger)
         self.speaker = build_speaker(self.config)
         self.notifier = Notifier(
-            enabled=bool(self.config.get("protection.notifications", True)),
+            enabled=self._notifications_on(),
             cooldown_seconds=float(self.config.get("protection.notification_cooldown_seconds", 600)),
         )
         self.scanner = JournalScanner(
@@ -231,6 +231,7 @@ class Daemon:
     # --- itération --------------------------------------------------------
     def _iteration(self) -> bool:
         """Un cycle complet. Renvoie True si la cadence rapide est requise."""
+        self.notifier.enabled = self._notifications_on()
         snapshot = self.engine.collect()
         trends = self.engine.trends.all_trends()
         alerts = self.rules.evaluate(snapshot, trends)
@@ -456,6 +457,12 @@ class Daemon:
         self.recovery.maintenance()
 
     # --- état partagé -----------------------------------------------------
+    def _notifications_on(self) -> bool:
+        """Notifications actives si la config l'autorise et que le flag n'existe pas."""
+        if paths.notifications_flag().exists():
+            return False
+        return bool(self.config.get("protection.notifications", True))
+
     def _write_state(self, force: bool = False, alerts: list[Alert] | None = None) -> None:
         snapshot = self.engine.last_snapshot
         if snapshot is None and not force:
@@ -468,7 +475,7 @@ class Daemon:
             "fast_interval": self.config.fast_interval,
             "corrections_enabled": self.config.corrections_allowed,
             "dry_run": self.config.dry_run,
-            "notifications": bool(self.config.get("protection.notifications", True)),
+            "notifications_enabled": self._notifications_on(),
             "snapshot": snapshot.as_dict() if snapshot else {},
             "alerts": [alert.as_dict() for alert in (alerts or [])],
             "history": self.engine.history[-180:],
